@@ -7,6 +7,11 @@ description: Drive Storybook runtimes (React Native apps, NitroUI apps, browser 
 
 storybook-addon-headless turns `storybook dev` into a server that apps subscribe to. Each app that joins is a **runtime**: one phone, simulator, emulator or browser tab, with an id like `ios-phone-27.0` or `android-emulator-5558`. You never talk to a device directly; you ask the dev server, and it forwards the request to the runtime you name.
 
+Runtimes are apps on devices and browsers on the web:
+
+- **Web (`platform: web`):** `web-headless-chrome-…` runtimes are standalone `iframe.html` pages, usually opened by the `headless-browser` launcher (`runtime launch --platform web`). `web-<browser>-ui-…` runtimes are Storybook UI tabs whose user turned on the "Agents" toolbar toggle; rendering there moves the user's sidebar, URL and Controls too, so the user sees what you do.
+- **Devices:** React Native and NitroUI apps on simulators, emulators and phones.
+
 Everything is exposed twice, with the same names and arguments:
 
 - **CLI:** `npx storybook tools runtime <tool> [--flag value ...]`, see [references/cli.md](references/cli.md).
@@ -18,7 +23,7 @@ Use whichever your environment has. Use the project's package manager runner (`n
 
 The `runtime` tools only work against a running dev server: runtimes connect to it, and the CLI forwards to it. The CLI's help marks them `[local]`, but without a dev server there is nothing to route to and `list` will say no runtime is connected.
 
-- Pass `--attach` so the CLI fails loudly instead of falling back to local mode, or `-p <port>` to target a dev server on a known port.
+- Pass `--attach` so the CLI fails loudly instead of falling back to local mode, or `-p <port>` to target a dev server on a known port. `-p` goes before the toolset name: `npx storybook tools -p 6006 runtime list`.
 - If no dev server is running, start it (`npm run storybook`, or whatever script runs `storybook dev`) in the background, and wait for it to print its URL.
 
 ## The loop
@@ -70,6 +75,7 @@ The CLI prints markdown by default; add `--json` for the structured result (`{ r
 The dev server's errors say what to do next. The common ones:
 
 - **"No runtime is connected to this Storybook"**: launch one (`runtime launch --platform …`) or ask the user to open the app, then `runtime wait`.
+- **"Runtime "x" … is offline: it left, because its user turned agent control off"** (or "is paused"): the user switched the "Agents" toggle off in that Storybook tab. Don't work around it; ask them, or use another runtime (`runtime launch --platform web` opens a headless one).
 - **"Runtime "x" is offline"**: it has not sent a heartbeat for 15 s. The app was closed, backgrounded, or lost the network. Relaunch it (`runtime launch --platform … --fresh true`) or ask the user to reopen it.
 - **"Several runtimes are connected (a, b); pass runtimeId"**: pass `--runtimeId`.
 - **"Runtime "x" has no story "y" bundled"**: the id is wrong or the app was built before the story existed. The error lists example ids. With Fast Refresh the app re-announces its stories after a hot reload, so `runtime list` again.

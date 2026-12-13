@@ -4,6 +4,10 @@ A launcher lets `runtime launch --platform <p>` start a runtime from nothing: bo
 
 A launcher only has to **start** things. The router then waits for the runtime to announce itself, so `launch` returning means "connected and ready to render". If an online runtime on that platform already exists, `launch` returns it without running anything, unless `fresh` is set.
 
+## Built in: `headless-browser`
+
+Registered by the add-on unless `web: false` or `web.launcher: false`. `runtime launch --platform web` opens `<storybook>/iframe.html` in headless Chrome with a fresh profile (removed when it exits), and the page connects as a `web` runtime. `--device <storyId>` opens that story first. It looks for `CHROME_PATH`, then Chrome, Chromium or Edge in the usual places. Options: `web.launcher: { executable, args, headed: true }` (`headed` shows the window). Frameworks can register it themselves with `headlessBrowserLauncher()` from `storybook-addon-headless/server`.
+
 ## Command launchers (from `main.ts`)
 
 The simplest form: a shell command in the add-on's options.

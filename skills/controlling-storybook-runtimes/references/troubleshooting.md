@@ -14,6 +14,13 @@
 
 The dev server marks a runtime offline 15 s after its last heartbeat (sent every 5 s). Causes: the app was closed or backgrounded, the JS was paused in a debugger, or the network dropped. Reopening the app brings it back online under the same id. Offline runtimes stay in `list` until the dev server restarts.
 
+## A web runtime is offline or missing
+
+- `web-…-ui-…` runtimes are Storybook UI tabs. They exist only while the user has the "Agents" toolbar toggle on (or opened the UI with `?headless=1`), and go offline the moment it is switched off. Ask the user; don't reopen it yourself.
+- `runtime launch --platform web` reuses any online web runtime, including a UI tab. Pass `--fresh true --launcherId headless-browser` for a headless page of your own.
+- The `headless-browser` launcher needs Chrome, Chromium or Edge; set `CHROME_PATH` if it is installed somewhere unusual.
+- The web runtime only runs in `storybook dev`, not in a static build.
+
 ## `render` returns `timeout`
 
 - `runtime state` shows the phase. Stuck in `loading` or `rendering` means the story never finished, for example a loader that never resolves or a play function waiting on something.

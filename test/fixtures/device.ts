@@ -5,7 +5,9 @@
  *
  * env: PORT + TOKEN (fixed endpoint), or TOKEN_FILE (re-read on every reconnect, as a phone fetches
  * the token from Metro), RUNTIME_ID, PLATFORM, ADD_STORY_AFTER_MS (simulates a hot reload that adds
- * a story)
+ * a story), WEB_MODE (`standalone` or `manager`: plug in through startWebRuntime instead, as a
+ * browser page would; `manager` also plays the Storybook UI: it answers the preview's hello with
+ * WEB_ENABLED, turns control on or off on `headless-test/toggle`, and navigates on SELECT_STORY)
  */
 import { readFileSync } from 'node:fs';
 
@@ -15,8 +17,9 @@ import { PreviewWithSelection, addons, registerService } from 'storybook/preview
 import { connectRuntime } from '../../src/client.ts';
 import { createPreviewHandlers } from '../../src/preview-adapter.ts';
 import { createReconnectingTransport } from '../../src/transport.ts';
+import { WEB_EVENTS, startWebRuntime } from '../../src/web.ts';
 
-const { PORT, TOKEN, TOKEN_FILE, RUNTIME_ID = 'fake-1', PLATFORM = 'node', ADD_STORY_AFTER_MS, RENDER_AT_START } = process.env;
+const { PORT, TOKEN, TOKEN_FILE, RUNTIME_ID = 'fake-1', PLATFORM = 'node', ADD_STORY_AFTER_MS, RENDER_AT_START, WEB_MODE, WEB_ENABLED } = process.env;
 
 let onReconnect = () => {};
 const transport = TOKEN_FILE
@@ -114,6 +117,45 @@ const preview = new NodePreview(
 
 await preview.ready();
 
+if (WEB_MODE) {
+  // Let the test read what was drawn, and which story "the manager" navigated to.
+  const selected: string[] = [];
+  channel.on('headless-test/canvas?', () => channel.emit('headless-test/canvas', { runtimeId: RUNTIME_ID, html: canvas.html, selected }));
+  if (WEB_MODE === 'manager') {
+    // The Storybook UI's part: SELECT_STORY makes the manager select the story and tell the preview.
+    channel.on('selectStory', ({ storyId }: { storyId: string }) => {
+      selected.push(storyId);
+      void (preview as any).onSetCurrentStory({ storyId, viewMode: 'story' });
+    });
+    let enabled = WEB_ENABLED === '1';
+    channel.on(WEB_EVENTS.hello, () => channel.emit(WEB_EVENTS.control, { enabled }));
+    channel.on('headless-test/toggle', ({ runtimeId, on }: { runtimeId: string; on: boolean }) => {
+      if (runtimeId !== RUNTIME_ID) return;
+      enabled = on;
+      channel.emit(WEB_EVENTS.control, { enabled });
+    });
+    channel.on(WEB_EVENTS.status, (status: { state: string }) => console.log(`[device] status ${status.state}`));
+  }
+  // The test picks the id; a browser keeps a generated one in sessionStorage under these keys.
+  const store = new Map<string, string>([
+    ['storybook-addon-headless/runtime-id/page', RUNTIME_ID],
+    ['storybook-addon-headless/runtime-id/ui', RUNTIME_ID],
+  ]);
+  const web = startWebRuntime({
+    preview: preview as any,
+    channel,
+    registerService,
+    embedded: WEB_MODE === 'manager',
+    storage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v) },
+    userAgent: 'Mozilla/5.0 HeadlessChrome/140.0.0.0 Safari/537.36',
+    path: '/iframe.html',
+    heartbeatMs: 500,
+    log: () => {},
+  });
+  if (web) console.log(`[device] web ${web.mode} ${web.runtimeId}`);
+  console.log(`[device] ${RUNTIME_ID} ready`);
+} else {
+
 const { handlers, observe } = createPreviewHandlers({
   channel,
   // Drive the preview directly, so manager-only events never go to the server.
@@ -152,3 +194,4 @@ if (ADD_STORY_AFTER_MS) {
 
 await runtime.ready;
 console.log(`[device] ${RUNTIME_ID} ready`);
+}

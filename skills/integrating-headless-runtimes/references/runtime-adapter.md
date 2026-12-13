@@ -1,6 +1,6 @@
 # Writing a runtime integration
 
-A runtime is any JavaScript environment that can render stories and open a WebSocket: a browser tab, a React Native app on Hermes, a custom renderer. The integration does four things:
+A web Storybook needs none of this: the add-on's preview entry already does it (`src/web.ts`, `startWebRuntime`, a complete example of a runtime that reuses Storybook's own channel). A runtime is any JavaScript environment that can render stories and open a WebSocket: a browser tab, a React Native app on Hermes, a custom renderer. The integration does four things:
 
 1. Open a channel to the dev server's server channel.
 2. Build handlers that drive the local preview (`createPreviewHandlers`, or your own).
@@ -155,7 +155,8 @@ What you get back:
 | `report(state)` | Merge `{ storyId, args, globals, phase, error }` into the runtime's state. Reports made before `ready` are held and sent after it. Values pass through `toPlainData`. |
 | `announceNow()` | Announce immediately; call after every reconnect. |
 | `updateStories(ids)` | Replace the bundled story list after a hot reload, and announce it. |
-| `stop()` | Stop heartbeats and observation. The dev server marks the runtime offline 15 s later. |
+| `pause()` / `resume()` | Go offline at once and refuse commands (`RuntimePausedError`), then come back under the same id. For a user-facing "allow agents" switch. |
+| `stop()` | Stop heartbeats and observation and tell the dev server the runtime left, so it is offline at once. |
 
 The heartbeat also re-announces on its own when the dev server answers that it does not know the runtime, so a missed `announceNow` heals within one heartbeat.
 

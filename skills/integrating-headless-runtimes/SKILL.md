@@ -14,6 +14,8 @@ Requirements: Storybook `^11.0.0` (open services and toolsets). The add-on is ex
 
 Pick the task:
 
+0. **Web Storybook:** nothing to integrate. Adding the add-on makes standalone `iframe.html` pages runtimes, lets users opt Storybook UI tabs in with the "Agents" toolbar toggle, and adds a `headless-browser` launcher (see the `web` option below).
+
 1. **Enable it in a React Native or NitroUI project:** see [references/frameworks.md](references/frameworks.md).
 2. **Let agents start apps from nothing (launchers):** see [references/launchers.md](references/launchers.md).
 3. **Connect a new kind of app (web preview, custom renderer, another RN framework):** see [references/runtime-adapter.md](references/runtime-adapter.md).
@@ -31,6 +33,12 @@ addons: [
       launchers: [{ id: 'my-app-ios', platform: 'ios', command: 'sh ./scripts/launch-ios.sh {device}' }],
       // Serve MCP at /headless/mcp. Default true.
       mcp: true,
+      // Web previews as runtimes; false turns this off.
+      web: {
+        standalone: true,  // iframe.html pages, e.g. from the headless-browser launcher (default true)
+        manager: 'opt-in', // Storybook UI tabs: false | 'opt-in' (toolbar toggle or ?headless=1, default) | true
+        launcher: true,    // register headless-browser, or { executable, args, headed }
+      },
     },
   },
 ],
@@ -54,4 +62,5 @@ Driving runtimes once they are connected is covered by the `controlling-storyboo
 - A runtime id is 1–80 characters of `A-Z a-z 0-9 . _ -`.
 - Service state must be plain data. Story args with functions or React elements are reported as descriptions (`"[function onPress]"`, `"[element]"`).
 - The dev server authenticates runtimes with its per-process token. Clients without an Origin header (native apps) need only the token; browser pages need a local Origin.
+- A Storybook UI tab is driven through the manager (`SELECT_STORY`), so the user's URL, sidebar and Controls move with the agent. Pausing (`runtime.pause()`, the toolbar toggle) takes a runtime offline at once and keeps its id for `resume()`.
 - No screenshots yet; the `screenshot` and `play` capabilities exist in the schema but nothing implements them.

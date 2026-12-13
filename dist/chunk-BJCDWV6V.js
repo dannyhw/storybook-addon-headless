@@ -2,9 +2,19 @@ import {
   HEARTBEAT_INTERVAL_MS,
   makeRuntimeServiceDef,
   runtimesServiceDef
-} from "./chunk-S2GDK5ZO.js";
+} from "./chunk-GMKVSJOA.js";
+import {
+  __publicField
+} from "./chunk-PKBMQBKP.js";
 
 // src/client.ts
+var RuntimePausedError = class extends Error {
+  constructor(runtimeId) {
+    super(`Runtime "${runtimeId}" is paused: its user turned agent control off. Ask them to turn it back on, or use another runtime.`);
+    __publicField(this, "agentFacing", true);
+    this.name = "RuntimePausedError";
+  }
+};
 function toPlainData(value, depth = 0, seen = /* @__PURE__ */ new WeakSet()) {
   if (typeof value === "function") return `[function ${value.name || "anonymous"}]`;
   if (typeof value === "symbol" || typeof value === "bigint") return String(value);
@@ -37,11 +47,16 @@ function connectRuntime(options) {
     onError = (error) => console.warn("[storybook-addon-headless]", error)
   } = options;
   const capabilities = options.capabilities ?? ["render", handlers.setArgs && "args", handlers.setGlobals && "globals"].filter(Boolean);
-  const commands = {
-    render: { handler: (input) => handlers.render(input) }
+  let paused = false;
+  const guard = (run) => async (input) => {
+    if (paused) throw new RuntimePausedError(runtimeId);
+    return run(input);
   };
-  if (handlers.setArgs) commands.setArgs = { handler: (input) => handlers.setArgs(input) };
-  if (handlers.setGlobals) commands.setGlobals = { handler: (input) => handlers.setGlobals(input) };
+  const commands = {
+    render: { handler: guard((input) => handlers.render(input)) }
+  };
+  if (handlers.setArgs) commands.setArgs = { handler: guard((input) => handlers.setArgs(input)) };
+  if (handlers.setGlobals) commands.setGlobals = { handler: guard((input) => handlers.setGlobals(input)) };
   const runtime = registerService(makeRuntimeServiceDef(runtimeId), { commands });
   const router = registerService(runtimesServiceDef);
   const announceInput = {
@@ -85,12 +100,14 @@ function connectRuntime(options) {
   };
   const unobserve = options.observe?.(report);
   const timer = setInterval(() => {
+    if (paused) return;
     router.commands.heartbeat({ runtimeId }).then((reply) => reply.known ? void 0 : announce()).catch(onError);
   }, heartbeatMs);
   timer.unref?.();
   ready.catch(onError);
+  const leave = () => router.commands.leave({ runtimeId }).catch(onError);
   const announceNow = async () => {
-    if (stopped) return;
+    if (stopped || paused) return;
     try {
       await announce();
     } catch (error) {
@@ -108,15 +125,31 @@ function connectRuntime(options) {
       announceInput.stories = next;
       if (!same) await announceNow();
     },
+    pause: async () => {
+      if (stopped || paused) return;
+      paused = true;
+      await leave();
+    },
+    resume: async () => {
+      if (stopped || !paused) return;
+      paused = false;
+      await announceNow();
+    },
+    get paused() {
+      return paused;
+    },
     stop: () => {
+      if (stopped) return;
       stopped = true;
       clearInterval(timer);
       if (typeof unobserve === "function") unobserve();
+      void leave();
     }
   };
 }
 
 export {
+  RuntimePausedError,
   toPlainData,
   connectRuntime
 };

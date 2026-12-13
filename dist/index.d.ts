@@ -1,9 +1,12 @@
-export { A as AnnounceInput, B as BroadcastAction, a as BroadcastEntry, b as BroadcastInput, C as Capability, D as DEFAULT_LAUNCH_TIMEOUT_MS, c as DEFAULT_RENDER_TIMEOUT_MS, H as HEARTBEAT_INTERVAL_MS, L as LaunchInput, d as LauncherInfo, M as MAX_LAUNCH_TIMEOUT_MS, e as MAX_RENDER_TIMEOUT_MS, O as OFFLINE_AFTER_MS, R as RUNTIMES_SERVICE_ID, f as RUNTIME_SERVICE_PREFIX, g as RenderInput, h as RenderResult, i as RuntimeInfo, j as RuntimeServiceDef, k as RuntimeState, l as RuntimesServiceDef, S as SetArgsInput, m as SetGlobalsInput, n as announceInputSchema, o as broadcastEntrySchema, p as broadcastInputSchema, q as capabilitySchema, r as launchInputSchema, s as launcherInfoSchema, t as makeRuntimeServiceDef, u as renderInputSchema, v as renderResultSchema, w as renderStatusSchema, x as routerRenderInputSchema, y as routerSetArgsInputSchema, z as routerSetGlobalsInputSchema, E as runtimeIdSchema, F as runtimeInfoSchema, G as runtimeServiceId, I as runtimesServiceDef, J as setArgsInputSchema, K as setGlobalsInputSchema } from './definitions-DEMbMX2N.js';
-export { ConnectRuntimeOptions, ConnectedRuntime, RuntimeHandlers, StateReport, connectRuntime } from './client.js';
+export { A as AnnounceInput, B as BroadcastAction, d as BroadcastEntry, e as BroadcastInput, C as Capability, D as DEFAULT_LAUNCH_TIMEOUT_MS, f as DEFAULT_RENDER_TIMEOUT_MS, H as HEARTBEAT_INTERVAL_MS, L as LaunchInput, g as LauncherInfo, M as MAX_LAUNCH_TIMEOUT_MS, h as MAX_RENDER_TIMEOUT_MS, O as OFFLINE_AFTER_MS, i as RUNTIMES_SERVICE_ID, j as RUNTIME_SERVICE_PREFIX, R as RenderInput, a as RenderResult, k as RuntimeInfo, l as RuntimeServiceDef, c as RuntimeState, m as RuntimesServiceDef, S as SetArgsInput, b as SetGlobalsInput, n as announceInputSchema, o as broadcastEntrySchema, p as broadcastInputSchema, q as capabilitySchema, r as launchInputSchema, s as launcherInfoSchema, t as makeRuntimeServiceDef, u as renderInputSchema, v as renderResultSchema, w as renderStatusSchema, x as routerRenderInputSchema, y as routerSetArgsInputSchema, z as routerSetGlobalsInputSchema, E as runtimeIdSchema, F as runtimeInfoSchema, G as runtimeServiceId, I as runtimesServiceDef, J as setArgsInputSchema, K as setGlobalsInputSchema } from './definitions-DEXPbTIX.js';
+import { ConnectedRuntime } from './client.js';
+export { ConnectRuntimeOptions, RuntimeHandlers, RuntimePausedError, StateReport, connectRuntime } from './client.js';
 export { PreviewActions, PreviewHandlerOptions, createPreviewHandlers } from './preview-adapter.js';
 import * as storybook_open_service from 'storybook/open-service';
 import * as v from 'valibot';
 export { ReconnectingTransport, ReconnectingTransportOptions, ResolvedEndpoint, SocketLike, createReconnectingTransport } from './transport.js';
+import { W as WebRuntimeOptions } from './web-events-CbM5FRuv.js';
+export { a as WEB_EVENTS, b as WebRuntimeStatus } from './web-events-CbM5FRuv.js';
 
 declare const createRuntimeToolset: () => storybook_open_service.ToolsetDefinition<"runtime", {
     readonly list: {
@@ -245,4 +248,76 @@ declare const createRuntimeToolset: () => storybook_open_service.ToolsetDefiniti
     };
 }>;
 
-export { createRuntimeToolset };
+type ChannelLike = {
+    on: (event: string, listener: (...args: any[]) => void) => void;
+    off: (event: string, listener: (...args: any[]) => void) => void;
+    emit: (event: string, ...args: any[]) => void;
+};
+/** The parts of PreviewWithSelection the runtime uses. */
+type PreviewLike = {
+    ready: () => Promise<unknown>;
+    currentSelection?: {
+        storyId?: string;
+    };
+    onSetCurrentStory: (selection: {
+        storyId: string;
+        viewMode?: string;
+    }) => unknown;
+    onUpdateArgs: (input: {
+        storyId: string;
+        updatedArgs: Record<string, unknown>;
+    }) => unknown;
+    onUpdateGlobals: (input: {
+        globals: Record<string, unknown>;
+    }) => unknown;
+    onForceRemount: (input: {
+        storyId: string;
+    }) => unknown;
+    storyStoreValue?: {
+        storyIndex?: {
+            entries?: Record<string, {
+                type?: string;
+            }>;
+        };
+    };
+};
+type WebRuntimeDeps = {
+    preview: PreviewLike;
+    channel: ChannelLike;
+    registerService: (definition: any, registration?: any) => any;
+    /** Inside a Storybook UI (the page has a parent frame). */
+    embedded: boolean;
+    /** Per-tab storage for a stable runtime id (sessionStorage in a browser). */
+    storage?: {
+        getItem: (key: string) => string | null;
+        setItem: (key: string, value: string) => void;
+    };
+    userAgent?: string;
+    /** Page path, for the runtime's name. */
+    path?: string;
+    options?: WebRuntimeOptions;
+    heartbeatMs?: number;
+    log?: (...args: unknown[]) => void;
+};
+/** `headless-chrome`, `chrome`, `firefox`, `safari`, `edge` or `browser`, from a user agent. */
+declare function browserName(userAgent?: string): string;
+/**
+ * A runtime id that stays the same across reloads of one tab and differs between tabs, so the dev
+ * server (which never unregisters a runtime's service) does not collect one per page load.
+ */
+declare function webRuntimeId(deps: Pick<WebRuntimeDeps, 'storage' | 'userAgent' | 'embedded'>, random?: () => number): string;
+type WebRuntime = {
+    runtimeId: string;
+    /** standalone or manager, or null when this page does not become a runtime. */
+    mode: 'standalone' | 'manager';
+    setEnabled: (enabled: boolean) => Promise<void>;
+    readonly runtime: ConnectedRuntime | undefined;
+    dispose: () => void;
+};
+/**
+ * Starts the web runtime for this page, or returns undefined when the options leave it out. In
+ * manager mode it waits for the manager to turn it on.
+ */
+declare function startWebRuntime(deps: WebRuntimeDeps): WebRuntime | undefined;
+
+export { ConnectedRuntime, type WebRuntime, type WebRuntimeDeps, WebRuntimeOptions, browserName, createRuntimeToolset, startWebRuntime, webRuntimeId };

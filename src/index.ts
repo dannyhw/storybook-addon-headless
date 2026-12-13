@@ -6,3 +6,6 @@ export type { PreviewActions, PreviewHandlerOptions } from './preview-adapter.ts
 export { createRuntimeToolset } from './toolset.ts';
 export { createReconnectingTransport } from './transport.ts';
 export type { ReconnectingTransport, ReconnectingTransportOptions, ResolvedEndpoint, SocketLike } from './transport.ts';
+export { startWebRuntime, webRuntimeId, browserName, WEB_EVENTS } from './web.ts';
+export type { WebRuntime, WebRuntimeDeps, WebRuntimeOptions, WebRuntimeStatus } from './web.ts';
+export { RuntimePausedError } from './client.ts';

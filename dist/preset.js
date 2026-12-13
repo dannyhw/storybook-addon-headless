@@ -1,10 +1,13 @@
 import {
   createRuntimeToolset,
   registerRouter
-} from "./chunk-NJ34GHQG.js";
+} from "./chunk-22I5GE7N.js";
 import {
   HEARTBEAT_INTERVAL_MS
-} from "./chunk-S2GDK5ZO.js";
+} from "./chunk-GMKVSJOA.js";
+import {
+  headlessBrowserLauncher
+} from "./chunk-MF5WE5OC.js";
 import {
   commandLauncher,
   registerLauncher
@@ -12,6 +15,7 @@ import {
 import "./chunk-PKBMQBKP.js";
 
 // src/preset.ts
+import { fileURLToPath } from "url";
 import { experimental_registerService, getService, registerToolset } from "storybook/internal/core-server";
 
 // src/mcp.ts
@@ -141,7 +145,25 @@ var services = async (_value, options = {}) => {
   handle ?? (handle = registerRouter(experimental_registerService, { storybookUrl: () => storybookUrl, log }));
   registerToolset(createRuntimeToolset());
   for (const config of options.launchers ?? []) registerLauncher(commandLauncher(config));
+  const launcher = options.web === false ? false : options.web?.launcher ?? true;
+  if (launcher) registerLauncher(headlessBrowserLauncher(launcher === true ? {} : launcher));
 };
+var webConfig = (options) => {
+  if (options.web === false) return false;
+  const { launcher: _launcher, ...web } = options.web ?? {};
+  return web;
+};
+var configScript = (options) => `<script>window.__STORYBOOK_ADDON_HEADLESS__ = ${JSON.stringify({ web: webConfig(options) }).replaceAll("<", "\\u003c")};</script>`;
+var dist = (file) => fileURLToPath(new URL(`./${file}`, import.meta.url));
+var previewAnnotations = async (entries = [], options = {}) => webConfig(options) === false ? entries : [...entries, dist("preview.js")];
+var managerEntries = async (entries = [], options = {}) => {
+  const web = webConfig(options);
+  return web === false || web.manager === false ? entries : [...entries, dist("manager.js")];
+};
+var previewHead = async (head = "", options = {}) => `${head}
+${configScript(options)}`;
+var managerHead = async (head = "", options = {}) => `${head}
+${configScript(options)}`;
 var experimental_devServer = async (app, options = {}) => {
   if (options.port) storybookUrl = `${options.https ? "https" : "http"}://localhost:${options.port}`;
   const timer = setInterval(() => void handle?.sweep(), HEARTBEAT_INTERVAL_MS);
@@ -164,5 +186,9 @@ var experimental_devServer = async (app, options = {}) => {
 };
 export {
   experimental_devServer,
+  managerEntries,
+  managerHead,
+  previewAnnotations,
+  previewHead,
   services
 };

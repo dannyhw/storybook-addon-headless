@@ -1,4 +1,8 @@
 import {
+  findChrome,
+  headlessBrowserLauncher
+} from "./chunk-MF5WE5OC.js";
+import {
   commandLauncher,
   describeLaunchers,
   getLaunchers,
@@ -12,6 +16,8 @@ export {
   commandLauncher,
   createReconnectingTransport,
   describeLaunchers,
+  findChrome,
   getLaunchers,
+  headlessBrowserLauncher,
   registerLauncher
 };

@@ -7,6 +7,7 @@ import {
   STORY_ARGS_UPDATED,
   STORY_ERRORED,
   STORY_MISSING,
+  STORY_PREPARED,
   STORY_RENDERED,
   STORY_RENDER_PHASE_CHANGED,
   STORY_THREW_EXCEPTION,
@@ -155,6 +156,9 @@ export function createPreviewHandlers({ channel, actions = {}, initialStoryId = 
           report({ storyId: p.storyId ?? null, phase: p.newPhase, ...(p.newPhase === 'loading' ? { error: null } : {}) });
         }
       },
+      // A new story brings its own args; without this, state kept the previous story's args.
+      [STORY_PREPARED]: (p: { id?: string; args?: Record<string, unknown> }) =>
+        p?.id && report({ storyId: p.id, args: p.args ?? {} }),
       [STORY_ARGS_UPDATED]: (p: { args?: Record<string, unknown> }) => p?.args && report({ args: p.args }),
       [GLOBALS_UPDATED]: (p: { globals?: Record<string, unknown> }) => p?.globals && report({ globals: p.globals }),
       [STORY_ERRORED]: (e: { title?: string; description?: string }) =>

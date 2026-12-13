@@ -11,7 +11,7 @@ npx storybook tools runtime <tool> [--flag value ...] [global options]
 | option | meaning |
 | ------ | ------- |
 | `--attach` | Require attaching to a running Storybook. Use this for every `runtime` call so a missing dev server is an error, not a silent local fallback. |
-| `-p, --port <number>` | Port of a running Storybook; targets that instance directly. |
+| `-p, --port <number>` | Port of a running Storybook; targets that instance directly. Must come before the toolset name: `npx storybook tools -p 6006 runtime list`. |
 | `--cwd <path>` | Project directory of the target Storybook (when not running from it). |
 | `-c, --config-dir <dir>` | Storybook config directory (`.storybook`, `.rnstorybook`, ...). |
 | `--input <object>` | All arguments as one raw JSON object. Individual `--key value` flags override entries of `--input`. |
@@ -129,6 +129,9 @@ Rejected combinations: `--runtimeId` with any broadcast flag, and `--runtimeIds`
 ```sh
 # What is connected?
 npx storybook tools runtime list --attach
+
+# Open a headless browser runtime
+npx storybook tools -p 6006 runtime launch --platform web
 
 # Start an iOS app from nothing (reuses a running one)
 npx storybook tools runtime launch --platform ios --attach

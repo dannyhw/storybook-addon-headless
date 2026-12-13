@@ -1,4 +1,4 @@
-import { C as Capability, g as RenderInput, h as RenderResult, S as SetArgsInput, m as SetGlobalsInput, k as RuntimeState } from './definitions-DEMbMX2N.js';
+import { C as Capability, R as RenderInput, a as RenderResult, S as SetArgsInput, b as SetGlobalsInput, c as RuntimeState } from './definitions-DEXPbTIX.js';
 import 'storybook/open-service';
 import 'valibot';
 
@@ -40,8 +40,21 @@ type ConnectedRuntime = {
     announceNow: () => Promise<void>;
     /** Replaces the bundled story list (after hot reload) and announces it. */
     updateStories: (stories: string[] | null) => Promise<void>;
+    /**
+     * Goes offline at once and refuses commands until `resume`, e.g. when the user turns agent
+     * control off. The service stays registered, so resuming keeps the same runtime id.
+     */
+    pause: () => Promise<void>;
+    /** Announces again and resumes heartbeats after `pause`. */
+    resume: () => Promise<void>;
+    readonly paused: boolean;
+    /** Stops heartbeats and observation, and tells the dev server the runtime left. */
     stop: () => void;
 };
+declare class RuntimePausedError extends Error {
+    readonly agentFacing = true;
+    constructor(runtimeId: string);
+}
 /**
  * Service state must be plain data: open-service snapshots it with `structuredClone`, which throws
  * on functions. Story args often hold functions (`fn()` spies, callbacks, elements), so they are
@@ -50,4 +63,4 @@ type ConnectedRuntime = {
 declare function toPlainData(value: unknown, depth?: number, seen?: WeakSet<object>): unknown;
 declare function connectRuntime(options: ConnectRuntimeOptions): ConnectedRuntime;
 
-export { type ConnectRuntimeOptions, type ConnectedRuntime, type RuntimeHandlers, type StateReport, connectRuntime, toPlainData };
+export { type ConnectRuntimeOptions, type ConnectedRuntime, type RuntimeHandlers, RuntimePausedError, type StateReport, connectRuntime, toPlainData };

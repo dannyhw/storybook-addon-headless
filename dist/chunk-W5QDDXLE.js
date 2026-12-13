@@ -1,6 +1,6 @@
 import {
   DEFAULT_RENDER_TIMEOUT_MS
-} from "./chunk-S2GDK5ZO.js";
+} from "./chunk-GMKVSJOA.js";
 
 // src/preview-adapter.ts
 import {
@@ -12,6 +12,7 @@ import {
   STORY_ARGS_UPDATED,
   STORY_ERRORED,
   STORY_MISSING,
+  STORY_PREPARED,
   STORY_RENDERED,
   STORY_RENDER_PHASE_CHANGED,
   STORY_THREW_EXCEPTION,
@@ -115,6 +116,8 @@ function createPreviewHandlers({ channel, actions = {}, initialStoryId = null })
           report({ storyId: p.storyId ?? null, phase: p.newPhase, ...p.newPhase === "loading" ? { error: null } : {} });
         }
       },
+      // A new story brings its own args; without this, state kept the previous story's args.
+      [STORY_PREPARED]: (p) => p?.id && report({ storyId: p.id, args: p.args ?? {} }),
       [STORY_ARGS_UPDATED]: (p) => p?.args && report({ args: p.args }),
       [GLOBALS_UPDATED]: (p) => p?.globals && report({ globals: p.globals }),
       [STORY_ERRORED]: (e) => report({ error: [e?.title, e?.description].filter(Boolean).join(": ") }),

@@ -68,6 +68,36 @@ install it with `setChannel` only around `connectRuntime` (services bind to the 
 when they register), then restore the runtime's own channel. Both the React Native and NitroUI
 integrations do this.
 
+## Web runtimes
+
+With the add-on in a web Storybook, browser previews are runtimes too. No integration code is
+needed: in dev every web preview is already on the dev server's channel, so the add-on's preview
+entry registers it.
+
+- **Standalone `iframe.html` pages** connect on their own. The built-in `headless-browser` launcher
+  opens one in headless Chrome: `storybook tools runtime launch --platform web`. It finds Chrome,
+  Chromium or Edge, or uses `CHROME_PATH`.
+- **Storybook UI tabs** connect only when the user allows it: the "Agents" toolbar toggle, or
+  `?headless=1` in the URL. The choice lasts for the tab's session. Stories are selected through the
+  manager (`SELECT_STORY`, as addon-links does), so the URL, sidebar and Controls follow what the
+  agent does. Turning the toggle off takes the tab offline at once (the router's `leave` command).
+- Runtime ids are kept per tab in `sessionStorage` (`web-chrome-ui-a1b2c3`, `web-headless-chrome-…`),
+  so reloads keep the same id.
+
+```ts
+{
+  name: 'storybook-addon-headless',
+  options: {
+    web: {
+      standalone: true,     // iframe.html pages (default true)
+      manager: 'opt-in',    // Storybook UI tabs: false | 'opt-in' (default) | true
+      launcher: true,       // the headless-browser launcher, or { executable, args, headed }
+    },
+    // web: false turns all of it off
+  },
+}
+```
+
 ## Agent skills
 
 `skills/` has two skills in the `SKILL.md` format that coding agents load:

@@ -94,6 +94,15 @@ describe('headless storybook, end to end', () => {
     expect(state.args).toMatchObject({ label: 'Buy', disabled: true });
   });
 
+  it("state carries the new story's own args after switching stories", async () => {
+    await router().commands.render({ runtimeId: 'android-1', storyId: 'button--primary' });
+    await new Promise((r) => setTimeout(r, 200));
+    const { result: state } = await router().commands.state({ runtimeId: 'android-1' });
+    expect(state.storyId).toBe('button--primary');
+    expect(state.args).toEqual({ label: 'Primary', primary: true });
+    await router().commands.render({ runtimeId: 'android-1', storyId: 'button--disabled', args: { label: 'Buy' } });
+  });
+
   it('setArgs re-renders the current story', async () => {
     const { result } = await router().commands.setArgs({ runtimeId: 'android-1', args: { label: 'Again' } });
     expect(result).toMatchObject({ status: 'rendered', storyId: 'button--disabled' });

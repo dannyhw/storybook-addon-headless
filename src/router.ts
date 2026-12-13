@@ -45,6 +45,8 @@ export function registerRouter(
   { now = () => Date.now(), storybookUrl = () => undefined, log = () => {} }: RouterOptions = {}
 ) {
   const lastSeen = new Map<string, number>();
+  /** Runtimes that said they left (paused by their user, or stopped), until they announce again. */
+  const left = new Set<string>();
   const mirrors = new Map<string, RuntimeService>();
   let router: ServiceInstanceOf<typeof runtimesServiceDef>;
 
@@ -71,7 +73,9 @@ export function registerRouter(
       }
       if (!found.online) {
         throw new HeadlessRoutingError(
-          `Runtime "${runtimeId}" (${found.platform}) is offline: it has not been heard from for ${OFFLINE_AFTER_MS / 1000}s. Relaunch or reload the app, then try again.`
+          left.has(runtimeId)
+            ? `Runtime "${runtimeId}" (${found.platform}) is offline: it left, because its user turned agent control off or the app stopped it. Ask the user to turn it back on, or use another runtime.`
+            : `Runtime "${runtimeId}" (${found.platform}) is offline: it has not been heard from for ${OFFLINE_AFTER_MS / 1000}s. Relaunch or reload the app, then try again.`
         );
       }
       return found;
@@ -152,6 +156,7 @@ export function registerRouter(
       announce: {
         handler: async (input: any, ctx: any) => {
           lastSeen.set(input.runtimeId, now());
+          left.delete(input.runtimeId);
           mirror(input.runtimeId);
           ctx.self.setState((state: any) => {
             state.runtimes[input.runtimeId] = {
@@ -167,10 +172,23 @@ export function registerRouter(
           return { runtimeId: input.runtimeId };
         },
       },
+      leave: {
+        handler: async (input: any, ctx: any) => {
+          lastSeen.delete(input.runtimeId);
+          left.add(input.runtimeId);
+          if (ctx.self.state.runtimes[input.runtimeId]?.online) {
+            ctx.self.setState((state: any) => {
+              state.runtimes[input.runtimeId].online = false;
+            });
+          }
+        },
+      },
       heartbeat: {
         handler: async (input: any, ctx: any) => {
           const known = Boolean(ctx.self.state.runtimes[input.runtimeId]);
           if (!known) return { known: false };
+          // A heartbeat sent just before the runtime left must not bring it back; resuming announces.
+          if (left.has(input.runtimeId)) return { known: true };
           lastSeen.set(input.runtimeId, now());
           if (!ctx.self.state.runtimes[input.runtimeId].online) {
             ctx.self.setState((state: any) => {

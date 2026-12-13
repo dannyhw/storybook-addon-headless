@@ -178,6 +178,11 @@ var runtimesServiceDef = defineService({
       input: announceInputSchema,
       output: v.object({ runtimeId: v.string() })
     },
+    leave: {
+      description: "A runtime says it is going away (stopped, or paused by its user), so it is offline at once. Called by runtimes.",
+      input: v.object({ runtimeId: runtimeIdSchema }),
+      output: v.void()
+    },
     heartbeat: {
       description: "A runtime says it is still here. Called by runtimes.",
       input: v.object({ runtimeId: runtimeIdSchema }),

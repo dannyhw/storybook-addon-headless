@@ -51,8 +51,25 @@ export type ConnectedRuntime = {
   announceNow: () => Promise<void>;
   /** Replaces the bundled story list (after hot reload) and announces it. */
   updateStories: (stories: string[] | null) => Promise<void>;
+  /**
+   * Goes offline at once and refuses commands until `resume`, e.g. when the user turns agent
+   * control off. The service stays registered, so resuming keeps the same runtime id.
+   */
+  pause: () => Promise<void>;
+  /** Announces again and resumes heartbeats after `pause`. */
+  resume: () => Promise<void>;
+  readonly paused: boolean;
+  /** Stops heartbeats and observation, and tells the dev server the runtime left. */
   stop: () => void;
 };
+
+export class RuntimePausedError extends Error {
+  readonly agentFacing = true;
+  constructor(runtimeId: string) {
+    super(`Runtime "${runtimeId}" is paused: its user turned agent control off. Ask them to turn it back on, or use another runtime.`);
+    this.name = 'RuntimePausedError';
+  }
+}
 
 /**
  * Service state must be plain data: open-service snapshots it with `structuredClone`, which throws
@@ -99,11 +116,20 @@ export function connectRuntime(options: ConnectRuntimeOptions): ConnectedRuntime
     options.capabilities ??
     (['render', handlers.setArgs && 'args', handlers.setGlobals && 'globals'].filter(Boolean) as Capability[]);
 
+  let paused = false;
+  // A paused runtime refuses work instead of running it, so a call routed in the moment before the
+  // dev server saw it leave still fails clearly.
+  const guard =
+    <I, O>(run: (input: I) => Promise<O>) =>
+    async (input: I) => {
+      if (paused) throw new RuntimePausedError(runtimeId);
+      return run(input);
+    };
   const commands: Record<string, { handler: (input: any) => Promise<unknown> }> = {
-    render: { handler: (input) => handlers.render(input) },
+    render: { handler: guard((input) => handlers.render(input)) },
   };
-  if (handlers.setArgs) commands.setArgs = { handler: (input) => handlers.setArgs!(input) };
-  if (handlers.setGlobals) commands.setGlobals = { handler: (input) => handlers.setGlobals!(input) };
+  if (handlers.setArgs) commands.setArgs = { handler: guard((input) => handlers.setArgs!(input)) };
+  if (handlers.setGlobals) commands.setGlobals = { handler: guard((input) => handlers.setGlobals!(input)) };
 
   // Register our own service first, with handlers, so the server can reach it as soon as it knows us.
   const runtime = registerService(makeRuntimeServiceDef(runtimeId), { commands });
@@ -163,6 +189,7 @@ export function connectRuntime(options: ConnectRuntimeOptions): ConnectedRuntime
   const unobserve = options.observe?.(report);
 
   const timer = setInterval(() => {
+    if (paused) return;
     router.commands
       .heartbeat({ runtimeId })
       .then((reply: { known: boolean }) => (reply.known ? undefined : announce()))
@@ -172,8 +199,10 @@ export function connectRuntime(options: ConnectRuntimeOptions): ConnectedRuntime
 
   ready.catch(onError);
 
+  const leave = () => router.commands.leave({ runtimeId }).catch(onError);
+
   const announceNow = async () => {
-    if (stopped) return;
+    if (stopped || paused) return;
     try {
       await announce();
     } catch (error) {
@@ -194,10 +223,25 @@ export function connectRuntime(options: ConnectRuntimeOptions): ConnectedRuntime
       announceInput.stories = next;
       if (!same) await announceNow();
     },
+    pause: async () => {
+      if (stopped || paused) return;
+      paused = true;
+      await leave();
+    },
+    resume: async () => {
+      if (stopped || !paused) return;
+      paused = false;
+      await announceNow();
+    },
+    get paused() {
+      return paused;
+    },
     stop: () => {
+      if (stopped) return;
       stopped = true;
       clearInterval(timer);
       if (typeof unobserve === 'function') unobserve();
+      void leave();
     },
   };
 }

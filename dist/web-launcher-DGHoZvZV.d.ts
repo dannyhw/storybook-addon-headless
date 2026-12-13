@@ -1,4 +1,4 @@
-import { d as LauncherInfo } from './definitions-DEMbMX2N.js';
+import { g as LauncherInfo } from './definitions-DEXPbTIX.js';
 
 /**
  * Launchers start runtimes from nothing: boot a simulator or emulator, build and install the app if
@@ -53,4 +53,17 @@ type CommandLauncherConfig = {
 };
 declare function commandLauncher(config: CommandLauncherConfig): Launcher;
 
-export { type CommandLauncherConfig as C, type LaunchContext as L, type LaunchOutcome as a, type Launcher as b, commandLauncher as c, describeLaunchers as d, getLaunchers as g, registerLauncher as r };
+/** The browser to launch: `CHROME_PATH`, else the first known install found. */
+declare function findChrome(env?: NodeJS.ProcessEnv, platform?: NodeJS.Platform): string | undefined;
+type HeadlessBrowserLauncherOptions = {
+    id?: string;
+    /** Browser executable. Defaults to `CHROME_PATH` or a found Chrome, Chromium or Edge. */
+    executable?: string;
+    /** Extra browser flags. */
+    args?: string[];
+    /** Show the window instead of running headless (handy to watch an agent). Default false. */
+    headed?: boolean;
+};
+declare function headlessBrowserLauncher(options?: HeadlessBrowserLauncherOptions): Launcher;
+
+export { type CommandLauncherConfig as C, type HeadlessBrowserLauncherOptions as H, type LaunchContext as L, type LaunchOutcome as a, type Launcher as b, commandLauncher as c, describeLaunchers as d, findChrome as f, getLaunchers as g, headlessBrowserLauncher as h, registerLauncher as r };
