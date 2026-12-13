@@ -17,6 +17,9 @@ stories on one of them through the `runtime` toolset (`storybook tools runtime �
   (announce + heartbeat, offline after 15 s of silence) and forwards calls to one of them.
   Clients such as the attached CLI can only reach the server, so they go through the router.
 - `runtime` toolset: `list`, `launchers`, `launch`, `wait`, `render`, `setArgs`, `setGlobals`, `state`.
+  `render`, `setArgs`, `setGlobals` and `state` also broadcast: `all`, `platform` or `runtimeIds`
+  send the call to several runtimes in parallel (the router's `broadcast` command), with one
+  result per runtime.
   The CLI picks it up (`storybook tools runtime …`); the add-on also serves it, with core's docs
   tools, over MCP at `<storybook url>/headless/mcp` (core's `/mcp` has a fixed tool list).
 - Launchers start runtimes from nothing on the dev server's machine. `runtime launch` reuses an
@@ -64,6 +67,15 @@ Keep the runtime's own preview events off the server: open a separate channel to
 install it with `setChannel` only around `connectRuntime` (services bind to the channel installed
 when they register), then restore the runtime's own channel. Both the React Native and NitroUI
 integrations do this.
+
+## Agent skills
+
+`skills/` has two skills in the `SKILL.md` format that coding agents load:
+
+- [`controlling-storybook-runtimes`](skills/controlling-storybook-runtimes/SKILL.md): driving connected runtimes with `storybook tools runtime …` or the `/headless/mcp` endpoint. It covers listing, launching, waiting, rendering, args, globals, state, broadcasting to several runtimes, reading results and recovering from errors.
+- [`integrating-headless-runtimes`](skills/integrating-headless-runtimes/SKILL.md): setting the add-on up. It covers the React Native and NitroUI options, launchers, and writing a new runtime with `connectRuntime`, `createPreviewHandlers` and `createReconnectingTransport`.
+
+Copy or symlink them into your agent's skills directory (for example `.claude/skills/`). They also ship in the package under `node_modules/storybook-addon-headless/skills/`.
 
 ## Tests
 

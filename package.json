@@ -35,6 +35,7 @@
   "files": [
     "dist",
     "preset.js",
+    "skills",
     "README.md",
     "LICENSE"
   ],
