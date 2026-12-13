@@ -35,7 +35,14 @@ connectRuntime({ registerService, runtimeId: 'android-1', platform: 'android', s
 ```
 
 The channel must reach `ws://<host>:<port>/storybook-server-channel?token=<token>&page=preview`.
-In Hermes and other bare engines, polyfill `crypto.getRandomValues` and `structuredClone` first.
+In Hermes and other bare engines, polyfill `crypto.getRandomValues` and `structuredClone` first,
+and create the channel without `async: true` (an async channel needs `setImmediate`, which NitroUI's
+Hermes runtime lacks).
+
+Keep the runtime's own preview events off the server: open a separate channel to the dev server and
+install it with `setChannel` only around `connectRuntime` (services bind to the channel installed
+when they register), then restore the runtime's own channel. Both the React Native and NitroUI
+integrations do this.
 
 ## Tests
 
