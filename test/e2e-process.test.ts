@@ -140,6 +140,23 @@ describe('headless storybook across processes, over MCP', () => {
     expect(after.structuredContent.result.status).toBe('missing');
   });
 
+  it('lets a relaunched runtime take over its state without a sync conflict', async () => {
+    // Both instances render at launch, before they are connected, as an app reopening its last story does.
+    const env = { TOKEN_FILE, RUNTIME_ID: 'relaunched-1', PLATFORM: 'node', RENDER_AT_START: 'button--primary' };
+    const first = await start(deviceScript, env, '[device] relaunched-1 ready');
+    await new Promise((r) => setTimeout(r, 1000));
+    first.kill();
+    const second = await start(deviceScript, { ...env, RENDER_AT_START: 'button--disabled' }, '[device] relaunched-1 ready');
+    await new Promise((r) => setTimeout(r, 1500));
+
+    const state = await mcp.call('runtime-state', { runtimeId: 'relaunched-1' });
+    expect(state.structuredContent).toMatchObject({ storyId: 'button--disabled', phase: 'finished' });
+    // Open-service logs "concurrent snapshot reply dropped" (device) and "beyond the log window" or
+    // "gap in writer counters" (server) when the two histories collide.
+    expect(logs.get(second)).not.toContain('Open-service sync');
+    expect(logs.get(server)).not.toContain('Open-service sync');
+  });
+
   it('reconnects after the dev server restarts with a new token', async () => {
     const device = await start(deviceScript, { TOKEN_FILE, RUNTIME_ID: 'survivor-1', PLATFORM: 'node' }, '[device] survivor-1 ready');
     const oldToken = JSON.parse(readFileSync(TOKEN_FILE, 'utf8')).token;
@@ -159,6 +176,6 @@ describe('headless storybook across processes, over MCP', () => {
     // Runtimes the old server knew but that did not come back must not stay online.
     await new Promise((r) => setTimeout(r, 6_000));
     const list = await mcp.call('runtime-list', { onlineOnly: true });
-    expect(list.structuredContent.runtimes.map((r: { runtimeId: string }) => r.runtimeId).sort()).toEqual(['hot-1', 'survivor-1']);
+    expect(list.structuredContent.runtimes.map((r: { runtimeId: string }) => r.runtimeId).sort()).toEqual(['hot-1', 'relaunched-1', 'survivor-1']);
   }, 40_000);
 });

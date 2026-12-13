@@ -91,7 +91,11 @@ export function connectRuntime(options: ConnectRuntimeOptions): ConnectedRuntime
   };
 
   let stopped = false;
-  const announce = () => router.commands.announce(announceInput);
+  // Every accepted announce (the first, or one after the server forgot us) lets state reports through.
+  const announce = () => router.commands.announce(announceInput).then((reply: unknown) => {
+    accept();
+    return reply;
+  });
 
   const ready = (async () => {
     const deadline = Date.now() + announceTimeoutMs;
@@ -106,8 +110,26 @@ export function connectRuntime(options: ConnectRuntimeOptions): ConnectedRuntime
     }
   })();
 
-  const report = (state: StateReport) => {
+  // State is reported only once the dev server has accepted the announce, merged into one report.
+  // Its first sync reply arrives before that: when an earlier instance of this runtime (the same app,
+  // relaunched) left state on the server, the fresh runtime installs it first and its reports then
+  // follow that history. Reported earlier, they would start a concurrent one, which open-service
+  // cannot merge: the runtime drops the server's snapshot ("concurrent snapshot reply dropped") and the
+  // server refuses the runtime's entries, so agents read stale state.
+  let accepted = false;
+  let pending: StateReport | undefined;
+  const send = (state: StateReport) => {
     runtime.commands.reportState(state).catch(onError);
+  };
+  const report = (state: StateReport) => {
+    if (accepted) return send(state);
+    pending = { ...pending, ...state };
+  };
+  const accept = () => {
+    if (accepted) return;
+    accepted = true;
+    if (pending) send(pending);
+    pending = undefined;
   };
 
   const unobserve = options.observe?.(report);

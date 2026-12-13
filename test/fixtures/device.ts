@@ -16,7 +16,7 @@ import { connectRuntime } from '../../src/client.ts';
 import { createPreviewHandlers } from '../../src/preview-adapter.ts';
 import { createReconnectingTransport } from '../../src/transport.ts';
 
-const { PORT, TOKEN, TOKEN_FILE, RUNTIME_ID = 'fake-1', PLATFORM = 'node', ADD_STORY_AFTER_MS } = process.env;
+const { PORT, TOKEN, TOKEN_FILE, RUNTIME_ID = 'fake-1', PLATFORM = 'node', ADD_STORY_AFTER_MS, RENDER_AT_START } = process.env;
 
 let onReconnect = () => {};
 const transport = TOKEN_FILE
@@ -140,6 +140,9 @@ const runtime = connectRuntime({
 channel.on('headless-test/canvas?', () => channel.emit('headless-test/canvas', { runtimeId: RUNTIME_ID, html: canvas.html }));
 
 onReconnect = () => void runtime.announceNow();
+
+// Like an app that opens its last story at launch, while the runtime is still connecting.
+if (RENDER_AT_START) void handlers.render({ storyId: RENDER_AT_START });
 
 if (ADD_STORY_AFTER_MS) {
   setTimeout(() => {
