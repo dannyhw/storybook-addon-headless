@@ -1,12 +1,14 @@
 import type { ServiceInstanceOf } from 'storybook/open-service';
 
 import {
+  DEFAULT_LAUNCH_TIMEOUT_MS,
   OFFLINE_AFTER_MS,
   type RuntimeInfo,
   type RuntimeServiceDef,
   makeRuntimeServiceDef,
   runtimesServiceDef,
 } from './definitions.ts';
+import { describeLaunchers, getLaunchers } from './launchers.ts';
 
 type RegisterService = (def: any, registration?: any) => any;
 type RuntimeService = ServiceInstanceOf<RuntimeServiceDef>;
@@ -27,7 +29,19 @@ export class HeadlessRoutingError extends Error {
  * and in tests. Presence lives in memory here (`lastSeen`) and only online/offline transitions are
  * written to synced state, so heartbeats do not broadcast a patch every few seconds.
  */
-export function registerRouter(registerService: RegisterService, { now = () => Date.now() } = {}) {
+export type RouterOptions = {
+  now?: () => number;
+  /** This Storybook's URL, passed to launchers. */
+  storybookUrl?: () => string | undefined;
+  log?: (line: string) => void;
+};
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export function registerRouter(
+  registerService: RegisterService,
+  { now = () => Date.now(), storybookUrl = () => undefined, log = () => {} }: RouterOptions = {}
+) {
   const lastSeen = new Map<string, number>();
   const mirrors = new Map<string, RuntimeService>();
   let router: ServiceInstanceOf<typeof runtimesServiceDef>;
@@ -66,6 +80,22 @@ export function registerRouter(registerService: RegisterService, { now = () => D
         ? 'No runtime is connected to this Storybook. Start the app with Storybook enabled, then try again.'
         : `Several runtimes are connected (${online.map((r) => r.runtimeId).join(', ')}); pass runtimeId to choose one.`
     );
+  };
+
+  /** Polls synced router state until `match` finds an online runtime. */
+  const waitFor = async (match: (r: RuntimeInfo) => boolean, timeoutMs: number, what: string): Promise<RuntimeInfo> => {
+    const deadline = now() + timeoutMs;
+    for (;;) {
+      const found = list().find((r) => r.online && match(r));
+      if (found) return found;
+      if (now() > deadline) {
+        const online = list().filter((r) => r.online).map((r) => r.runtimeId);
+        throw new HeadlessRoutingError(
+          `Timed out after ${Math.round(timeoutMs / 1000)}s waiting for ${what}. Online now: ${online.join(', ') || 'none'}. Check that the app has Storybook open-services enabled and can reach this Storybook.`
+        );
+      }
+      await sleep(200);
+    }
   };
 
   const checkStory = (runtime: RuntimeInfo, storyId: string | undefined) => {
@@ -139,6 +169,61 @@ export function registerRouter(registerService: RegisterService, { now = () => D
         handler: async ({ runtimeId }: any) => {
           const runtime = pick(runtimeId);
           return { runtimeId: runtime.runtimeId, result: mirror(runtime.runtimeId).queries.state.get() };
+        },
+      },
+      wait: {
+        handler: async (input: any) =>
+          waitFor(
+            (r) => (!input.runtimeId || r.runtimeId === input.runtimeId) && (!input.platform || r.platform === input.platform),
+            input.timeoutMs ?? DEFAULT_LAUNCH_TIMEOUT_MS,
+            input.runtimeId ? `runtime "${input.runtimeId}"` : input.platform ? `a ${input.platform} runtime` : 'any runtime'
+          ),
+      },
+      launchers: {
+        handler: async () => describeLaunchers(),
+      },
+      launch: {
+        handler: async (input: any) => {
+          const timeoutMs = input.timeoutMs ?? DEFAULT_LAUNCH_TIMEOUT_MS;
+          if (!input.fresh) {
+            const reusable = list().find((r) => r.online && r.platform === input.platform);
+            if (reusable) return { runtime: reusable, launcherId: null, reused: true };
+          }
+          const launchers = getLaunchers();
+          const launcher = input.launcherId
+            ? launchers.find((l) => l.id === input.launcherId)
+            : launchers.find((l) => l.platforms.includes(input.platform));
+          if (!launcher) {
+            throw new HeadlessRoutingError(
+              launchers.length === 0
+                ? `No launcher is configured, so a ${input.platform} runtime cannot be started from here. Start the app yourself and call wait, or add a launcher to the storybook-addon-headless options.`
+                : `No launcher ${input.launcherId ? `"${input.launcherId}"` : `for platform "${input.platform}"`}. Available: ${launchers.map((l) => `${l.id} (${l.platforms.join('/')})`).join(', ')}.`
+            );
+          }
+          const startedAt = now();
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), timeoutMs);
+          try {
+            log(`launching ${input.platform} with ${launcher.id}`);
+            const outcome =
+              (await launcher.launch({
+                platform: input.platform,
+                device: input.device,
+                storybookUrl: storybookUrl(),
+                signal: controller.signal,
+                log: (line) => log(`[${launcher.id}] ${line}`),
+              })) ?? {};
+            const remaining = Math.max(1, timeoutMs - (now() - startedAt));
+            const connected = waitFor(
+              (r) => (outcome.runtimeId ? r.runtimeId === outcome.runtimeId : r.platform === input.platform && r.connectedAt >= startedAt),
+              remaining,
+              outcome.runtimeId ? `runtime "${outcome.runtimeId}" to connect` : `a ${input.platform} runtime to connect`
+            );
+            const runtime = await (outcome.failure ? Promise.race([connected, outcome.failure]) : connected);
+            return { runtime, launcherId: launcher.id, reused: false, ...(outcome.detail ? { detail: outcome.detail } : {}) };
+          } finally {
+            clearTimeout(timer);
+          }
         },
       },
       _markOffline: {

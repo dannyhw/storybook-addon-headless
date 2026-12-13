@@ -3,19 +3,42 @@
  * PreviewWithSelection with a fake view and renderer, connects to the dev server's channel like a
  * phone would, and plugs in through connectRuntime + createPreviewHandlers.
  *
- * env: PORT, TOKEN, RUNTIME_ID, PLATFORM
+ * env: PORT + TOKEN (fixed endpoint), or TOKEN_FILE (re-read on every reconnect, as a phone fetches
+ * the token from Metro), RUNTIME_ID, PLATFORM, ADD_STORY_AFTER_MS (simulates a hot reload that adds
+ * a story)
  */
+import { readFileSync } from 'node:fs';
+
 import { Channel, WebsocketTransport } from 'storybook/internal/channels';
 import { PreviewWithSelection, addons, registerService } from 'storybook/preview-api';
 
 import { connectRuntime } from '../../src/client.ts';
 import { createPreviewHandlers } from '../../src/preview-adapter.ts';
+import { createReconnectingTransport } from '../../src/transport.ts';
 
-const { PORT, TOKEN, RUNTIME_ID = 'fake-1', PLATFORM = 'node' } = process.env;
+const { PORT, TOKEN, TOKEN_FILE, RUNTIME_ID = 'fake-1', PLATFORM = 'node', ADD_STORY_AFTER_MS } = process.env;
 
-const url = `ws://127.0.0.1:${PORT}/storybook-server-channel?token=${TOKEN}&page=preview`;
-const transport = new WebsocketTransport({ url, page: 'preview', onError: (e: unknown) => console.error('[device] ws error', e) });
-const channel = new Channel({ transports: [transport], async: true });
+let onReconnect = () => {};
+const transport = TOKEN_FILE
+  ? createReconnectingTransport({
+      resolve: () => {
+        const { port, token } = JSON.parse(readFileSync(TOKEN_FILE, 'utf8'));
+        return `ws://127.0.0.1:${port}/storybook-server-channel?token=${token}&page=preview`;
+      },
+      onConnect: ({ first }) => {
+        console.log(`[device] ${first ? 'connected' : 'reconnected'}`);
+        if (!first) onReconnect();
+      },
+      minDelayMs: 100,
+      maxDelayMs: 500,
+    })
+  : new WebsocketTransport({
+      url: `ws://127.0.0.1:${PORT}/storybook-server-channel?token=${TOKEN}&page=preview`,
+      page: 'preview',
+      onError: (e: unknown) => console.error('[device] ws error', e),
+    });
+// Synchronous channel: an async one needs setImmediate, which some Hermes runtimes lack.
+const channel = new Channel({ transports: [transport as any] });
 addons.setChannel(channel);
 
 // --- a tiny project: one CSF file, rendered to a string -----------------------------------------
@@ -115,6 +138,14 @@ const runtime = connectRuntime({
 
 // Let the test read what was drawn without a screenshot.
 channel.on('headless-test/canvas?', () => channel.emit('headless-test/canvas', { runtimeId: RUNTIME_ID, html: canvas.html }));
+
+onReconnect = () => void runtime.announceNow();
+
+if (ADD_STORY_AFTER_MS) {
+  setTimeout(() => {
+    void runtime.updateStories([...Object.keys(index.entries), 'button--hot-added']).then(() => console.log('[device] stories updated'));
+  }, Number(ADD_STORY_AFTER_MS));
+}
 
 await runtime.ready;
 console.log(`[device] ${RUNTIME_ID} ready`);

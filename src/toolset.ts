@@ -48,6 +48,53 @@ export const createRuntimeToolset = () =>
           };
         },
       },
+      launchers: {
+        title: 'List launchers',
+        description: 'Lists the launchers this Storybook can use to start a runtime from nothing (boot a simulator, build and open the app).',
+        input: v.strictObject({}),
+        handler: async (_input, ctx) => {
+          const launchers = await router(ctx).commands.launchers({});
+          return {
+            ok: true,
+            data: { launchers },
+            markdown:
+              launchers.length === 0
+                ? 'No launcher is configured. Start the app yourself, then use `runtime wait`.'
+                : launchers.map((l) => `- \`${l.id}\` (${l.platforms.join(', ')}): ${l.description}`).join('\n'),
+          };
+        },
+      },
+      launch: {
+        title: 'Launch a runtime',
+        description:
+          'Starts a runtime on a platform with a launcher and waits until it is connected and ready to render. Reuses an online runtime on that platform unless `fresh` is true. Can take minutes when the app has to be built.',
+        input: v.strictObject({
+          platform: v.pipe(v.string(), v.description('Platform to start, e.g. `ios`, `android`, `web`.')),
+          launcherId: v.optional(v.string()),
+          device: v.optional(v.pipe(v.string(), v.description('Launcher-specific device: simulator UDID, emulator serial or AVD name.'))),
+          fresh: v.optional(v.boolean()),
+          timeoutMs: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
+        }),
+        handler: async (input, ctx) => {
+          const { runtime, launcherId, reused, detail } = await router(ctx).commands.launch(input);
+          return {
+            ok: true,
+            data: { runtime, launcherId, reused, detail },
+            markdown: reused
+              ? `Reused \`${runtime.runtimeId}\` (${runtime.name}), already online.`
+              : `Launched with \`${launcherId}\`: \`${runtime.runtimeId}\` (${runtime.name}) is connected.${detail ? ` ${detail}.` : ''}`,
+          };
+        },
+      },
+      wait: {
+        title: 'Wait for a runtime',
+        description: 'Waits until a runtime (by id or platform, or any) is online, e.g. after the user opened the app.',
+        input: v.strictObject({ runtimeId: v.optional(v.string()), platform: v.optional(v.string()), timeoutMs: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))) }),
+        handler: async (input, ctx) => {
+          const runtime = await router(ctx).commands.wait(input);
+          return { ok: true, data: { runtime }, markdown: `\`${runtime.runtimeId}\` (${runtime.name}) is online.` };
+        },
+      },
       render: {
         title: 'Render a story on a runtime',
         description:

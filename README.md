@@ -12,7 +12,24 @@ stories on one of them through the `runtime` toolset (`storybook tools runtime â
 - `headless/runtimes`: the router, implemented on the dev server. It keeps the list of runtimes
   (announce + heartbeat, offline after 15 s of silence) and forwards calls to one of them.
   Clients such as the attached CLI can only reach the server, so they go through the router.
-- `runtime` toolset: `list`, `render`, `setArgs`, `setGlobals`, `state`.
+- `runtime` toolset: `list`, `launchers`, `launch`, `wait`, `render`, `setArgs`, `setGlobals`, `state`.
+  The CLI picks it up (`storybook tools runtime â€¦`); the add-on also serves it, with core's docs
+  tools, over MCP at `<storybook url>/headless/mcp` (core's `/mcp` has a fixed tool list).
+- Launchers start runtimes from nothing on the dev server's machine. `runtime launch` reuses an
+  online runtime on that platform, otherwise runs a launcher and waits until the runtime announces
+  itself. Frameworks register launchers from their preset with `registerLauncher` from
+  `storybook-addon-headless/server`; projects can declare shell-command launchers:
+
+  ```ts
+  addons: [{ name: 'storybook-addon-headless', options: { launchers: [
+    { id: 'expo-ios', platform: 'ios', command: 'npx expo run:ios --device {device}' },
+  ] } }]
+  ```
+- Reconnects: `createReconnectingTransport({ resolve })` keeps one channel for the life of the app
+  and swaps the socket underneath, calling `resolve()` (fetch the current URL and token) before
+  every attempt, so a restarted `storybook dev` with a new token is picked up. Call
+  `runtime.announceNow()` from `onConnect` after a reconnect, and `runtime.updateStories(ids)` after
+  a hot reload changes the story list.
 
 ## Use
 
@@ -46,6 +63,8 @@ integrations do this.
 
 ## Tests
 
-`pnpm test` starts a real server channel with the add-on's preset, then two device processes that
+`pnpm test` runs two suites. `e2e-process` runs a dev-server process (real channel, the preset's
+MCP endpoint and a command launcher) and device processes, and drives them only over MCP: launch
+from nothing, render, hot-reload re-announce, and a server restart with a new token. `e2e` starts a real server channel with the add-on's preset, then two device processes that
 run Storybook's real `PreviewWithSelection` with a fake view, and drives them through the router
 and the toolset.

@@ -44,9 +44,13 @@ export type ConnectRuntimeOptions = {
 
 export type ConnectedRuntime = {
   runtimeId: string;
-  /** Resolves once the dev server has accepted the announce. */
+  /** Resolves once the dev server has accepted the first announce. */
   ready: Promise<void>;
   report: (state: StateReport) => void;
+  /** Announces again now, e.g. after the transport reconnected to a restarted dev server. */
+  announceNow: () => Promise<void>;
+  /** Replaces the bundled story list (after hot reload) and announces it. */
+  updateStories: (stories: string[] | null) => Promise<void>;
   stop: () => void;
 };
 
@@ -118,10 +122,28 @@ export function connectRuntime(options: ConnectRuntimeOptions): ConnectedRuntime
 
   ready.catch(onError);
 
+  const announceNow = async () => {
+    if (stopped) return;
+    try {
+      await announce();
+    } catch (error) {
+      onError(error);
+    }
+  };
+
   return {
     runtimeId,
     ready,
     report,
+    announceNow,
+    updateStories: async (stories) => {
+      const next = stories ?? null;
+      const same =
+        next === announceInput.stories ||
+        (next && announceInput.stories && next.length === announceInput.stories.length && next.every((id, i) => id === announceInput.stories![i]));
+      announceInput.stories = next;
+      if (!same) await announceNow();
+    },
     stop: () => {
       stopped = true;
       clearInterval(timer);

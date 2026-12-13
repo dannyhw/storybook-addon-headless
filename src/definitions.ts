@@ -165,6 +165,27 @@ export const announceInputSchema = v.object({
 });
 export type AnnounceInput = v.InferOutput<typeof announceInputSchema>;
 
+export const MAX_LAUNCH_TIMEOUT_MS = 30 * 60_000;
+export const DEFAULT_LAUNCH_TIMEOUT_MS = 10 * 60_000;
+
+export const launcherInfoSchema = v.object({
+  id: v.string(),
+  platforms: v.array(v.string()),
+  description: v.string(),
+});
+export type LauncherInfo = v.InferOutput<typeof launcherInfoSchema>;
+
+export const launchInputSchema = v.object({
+  platform: v.string(),
+  launcherId: v.optional(v.string()),
+  /** Launcher-specific device selector (simulator UDID, emulator serial, AVD name). */
+  device: v.optional(v.string()),
+  /** Start a new runtime even when one on this platform is already online. */
+  fresh: v.optional(v.boolean()),
+  timeoutMs: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(MAX_LAUNCH_TIMEOUT_MS))),
+});
+export type LaunchInput = v.InferOutput<typeof launchInputSchema>;
+
 const targeted = <T extends v.ObjectEntries>(entries: T) =>
   v.object({ runtimeId: v.optional(runtimeIdSchema), ...entries });
 
@@ -228,6 +249,26 @@ export const runtimesServiceDef = defineService({
       description: 'What one runtime currently shows.',
       input: v.object({ runtimeId: v.optional(runtimeIdSchema) }),
       output: routedResult(runtimeStateSchema),
+    },
+    wait: {
+      description: 'Waits until a runtime (by id, or the first on a platform, or any) is online.',
+      input: v.object({
+        runtimeId: v.optional(runtimeIdSchema),
+        platform: v.optional(v.string()),
+        timeoutMs: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(MAX_LAUNCH_TIMEOUT_MS))),
+      }),
+      output: runtimeInfoSchema,
+    },
+    launchers: {
+      description: 'Lists the launchers this Storybook can use to start runtimes.',
+      input: v.object({}),
+      output: v.array(launcherInfoSchema),
+    },
+    launch: {
+      description:
+        'Starts a runtime with a launcher (boot a simulator, build, install and open the app) and waits until it connects. Reuses a runtime that is already online unless `fresh` is set.',
+      input: launchInputSchema,
+      output: v.object({ runtime: runtimeInfoSchema, launcherId: v.nullable(v.string()), reused: v.boolean(), detail: v.optional(v.string()) }),
     },
     _markOffline: {
       internal: true,
