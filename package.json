@@ -1,0 +1,36 @@
+{
+  "name": "storybook-addon-headless",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Headless Storybook: runtimes (web, React Native, NitroUI, ...) register as open-service peers so agents can render stories on them.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./client": { "types": "./dist/client.d.ts", "default": "./dist/client.js" },
+    "./preview-adapter": { "types": "./dist/preview-adapter.d.ts", "default": "./dist/preview-adapter.js" },
+    "./preset": { "types": "./dist/preset.d.ts", "default": "./dist/preset.js" },
+    "./package.json": "./package.json"
+  },
+  "files": ["dist", "preset.js", "README.md"],
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "storybook": "^11.0.0"
+  },
+  "dependencies": {
+    "valibot": "^1.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/ws": "^8.5.13",
+    "storybook": "11.0.0",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.0",
+    "ws": "^8.18.0"
+  }
+}

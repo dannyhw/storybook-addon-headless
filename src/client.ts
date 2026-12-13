@@ -1,0 +1,131 @@
+import {
+  type AnnounceInput,
+  type Capability,
+  HEARTBEAT_INTERVAL_MS,
+  type RenderInput,
+  type RenderResult,
+  type RuntimeState,
+  type SetArgsInput,
+  type SetGlobalsInput,
+  makeRuntimeServiceDef,
+  runtimesServiceDef,
+} from './definitions.ts';
+
+/**
+ * The runtime side: what a phone, a browser tab or a native app calls to plug into a headless
+ * Storybook. It has no platform code and no Storybook import of its own: pass in `registerService`
+ * from `storybook/preview-api` (after installing a channel connected to the dev server).
+ */
+
+export type RuntimeHandlers = {
+  render: (input: RenderInput) => Promise<RenderResult>;
+  setArgs?: (input: SetArgsInput) => Promise<RenderResult>;
+  setGlobals?: (input: SetGlobalsInput) => Promise<{ globals: Record<string, unknown> }>;
+};
+
+export type StateReport = Partial<Omit<RuntimeState, 'updatedAt'>>;
+
+export type ConnectRuntimeOptions = {
+  registerService: (definition: any, registration?: any) => any;
+  runtimeId: string;
+  platform: string;
+  name?: string;
+  capabilities?: Capability[];
+  /** Story ids this runtime has bundled, so the router can reject unknown ids up front. */
+  stories?: string[] | null;
+  handlers: RuntimeHandlers;
+  /** Subscribe to the runtime's own events and report what it shows. Returns an unsubscribe. */
+  observe?: (report: (state: StateReport) => void) => (() => void) | void;
+  heartbeatMs?: number;
+  /** How long to keep retrying the first announce while the dev server is not answering. */
+  announceTimeoutMs?: number;
+  onError?: (error: unknown) => void;
+};
+
+export type ConnectedRuntime = {
+  runtimeId: string;
+  /** Resolves once the dev server has accepted the announce. */
+  ready: Promise<void>;
+  report: (state: StateReport) => void;
+  stop: () => void;
+};
+
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+export function connectRuntime(options: ConnectRuntimeOptions): ConnectedRuntime {
+  const {
+    registerService,
+    runtimeId,
+    platform,
+    handlers,
+    heartbeatMs = HEARTBEAT_INTERVAL_MS,
+    announceTimeoutMs = 30_000,
+    onError = (error) => console.warn('[storybook-addon-headless]', error),
+  } = options;
+
+  const capabilities: Capability[] =
+    options.capabilities ??
+    (['render', handlers.setArgs && 'args', handlers.setGlobals && 'globals'].filter(Boolean) as Capability[]);
+
+  const commands: Record<string, { handler: (input: any) => Promise<unknown> }> = {
+    render: { handler: (input) => handlers.render(input) },
+  };
+  if (handlers.setArgs) commands.setArgs = { handler: (input) => handlers.setArgs!(input) };
+  if (handlers.setGlobals) commands.setGlobals = { handler: (input) => handlers.setGlobals!(input) };
+
+  // Register our own service first, with handlers, so the server can reach it as soon as it knows us.
+  const runtime = registerService(makeRuntimeServiceDef(runtimeId), { commands });
+  // The router without handlers: its commands go to the dev server.
+  const router = registerService(runtimesServiceDef);
+
+  const announceInput: AnnounceInput = {
+    runtimeId,
+    platform,
+    name: options.name,
+    capabilities,
+    stories: options.stories ?? null,
+  };
+
+  let stopped = false;
+  const announce = () => router.commands.announce(announceInput);
+
+  const ready = (async () => {
+    const deadline = Date.now() + announceTimeoutMs;
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await announce();
+        return;
+      } catch (error) {
+        if (stopped || Date.now() > deadline) throw error;
+        await delay(Math.min(500 * 2 ** attempt, 4_000));
+      }
+    }
+  })();
+
+  const report = (state: StateReport) => {
+    runtime.commands.reportState(state).catch(onError);
+  };
+
+  const unobserve = options.observe?.(report);
+
+  const timer = setInterval(() => {
+    router.commands
+      .heartbeat({ runtimeId })
+      .then((reply: { known: boolean }) => (reply.known ? undefined : announce()))
+      .catch(onError);
+  }, heartbeatMs);
+  (timer as { unref?: () => void }).unref?.();
+
+  ready.catch(onError);
+
+  return {
+    runtimeId,
+    ready,
+    report,
+    stop: () => {
+      stopped = true;
+      clearInterval(timer);
+      if (typeof unobserve === 'function') unobserve();
+    },
+  };
+}
