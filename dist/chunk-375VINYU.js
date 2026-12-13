@@ -12,12 +12,21 @@ function describeLaunchers() {
   return getLaunchers().map(({ id, platforms, description }) => ({ id, platforms, description }));
 }
 var children = /* @__PURE__ */ new Set();
+var stop = (child) => {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  try {
+    if (process.platform !== "win32" && child.pid) process.kill(-child.pid, "SIGTERM");
+    else child.kill();
+  } catch {
+    child.kill();
+  }
+};
 var cleanupInstalled = false;
 var installCleanup = () => {
   if (cleanupInstalled) return;
   cleanupInstalled = true;
   const stopAll = () => {
-    for (const child of children) child.kill();
+    for (const child of children) stop(child);
   };
   process.once("exit", stopAll);
   process.once("SIGINT", () => {
@@ -48,7 +57,8 @@ function commandLauncher(config) {
         shell: true,
         cwd: config.cwd,
         env: { ...process.env, ...config.env, STORYBOOK_URL: ctx.storybookUrl ?? "" },
-        stdio: ["ignore", "pipe", "pipe"]
+        stdio: ["ignore", "pipe", "pipe"],
+        detached: process.platform !== "win32"
       });
       children.add(child);
       const tail = [];
@@ -62,7 +72,7 @@ function commandLauncher(config) {
       };
       child.stdout.on("data", collect);
       child.stderr.on("data", collect);
-      ctx.signal.addEventListener("abort", () => child.kill(), { once: true });
+      ctx.signal.addEventListener("abort", () => stop(child), { once: true });
       child.on("error", (error) => {
         children.delete(child);
         reject(error);

@@ -75,12 +75,27 @@ export type CommandLauncherConfig = {
 };
 
 const children = new Set<ChildProcess>();
+
+/**
+ * Commands run through a shell, and on Linux `sh -c` does not always exec into the command, so
+ * killing the shell would leave the real process (a bundler, an app) running. Each command gets
+ * its own process group, and stopping it signals the whole group.
+ */
+const stop = (child: ChildProcess) => {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  try {
+    if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, 'SIGTERM');
+    else child.kill();
+  } catch {
+    child.kill();
+  }
+};
 let cleanupInstalled = false;
 const installCleanup = () => {
   if (cleanupInstalled) return;
   cleanupInstalled = true;
   const stopAll = () => {
-    for (const child of children) child.kill();
+    for (const child of children) stop(child);
   };
   process.once('exit', stopAll);
   process.once('SIGINT', () => {
@@ -115,6 +130,7 @@ export function commandLauncher(config: CommandLauncherConfig): Launcher {
           cwd: config.cwd,
           env: { ...process.env, ...config.env, STORYBOOK_URL: ctx.storybookUrl ?? '' },
           stdio: ['ignore', 'pipe', 'pipe'],
+          detached: process.platform !== 'win32',
         });
         children.add(child);
         const tail: string[] = [];
@@ -128,7 +144,7 @@ export function commandLauncher(config: CommandLauncherConfig): Launcher {
         };
         child.stdout!.on('data', collect);
         child.stderr!.on('data', collect);
-        ctx.signal.addEventListener('abort', () => child.kill(), { once: true });
+        ctx.signal.addEventListener('abort', () => stop(child), { once: true });
         child.on('error', (error) => {
           children.delete(child);
           reject(error);
