@@ -54,6 +54,34 @@ export type ConnectedRuntime = {
   stop: () => void;
 };
 
+/**
+ * Service state must be plain data: open-service snapshots it with `structuredClone`, which throws
+ * on functions. Story args often hold functions (`fn()` spies, callbacks, elements), so they are
+ * replaced with a description, and cycles are cut.
+ */
+export function toPlainData(value: unknown, depth = 0, seen = new WeakSet<object>()): unknown {
+  if (typeof value === 'function') return `[function ${value.name || 'anonymous'}]`;
+  if (typeof value === 'symbol' || typeof value === 'bigint') return String(value);
+  if (value === null || typeof value !== 'object') return value;
+  if (seen.has(value) || depth > 8) return '[...]';
+  seen.add(value);
+  if (value instanceof Date) return value.toISOString();
+  if (Array.isArray(value)) return value.map((entry) => toPlainData(entry, depth + 1, seen));
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(value)) {
+    // React elements and native handles: describe rather than walk.
+    if (key === '_owner' || key === '$$typeof') return '[element]';
+    out[key] = toPlainData((value as Record<string, unknown>)[key], depth + 1, seen);
+  }
+  return out;
+}
+
+const toPlainState = (state: StateReport): StateReport => ({
+  ...state,
+  ...(state.args ? { args: toPlainData(state.args) as Record<string, unknown> } : {}),
+  ...(state.globals ? { globals: toPlainData(state.globals) as Record<string, unknown> } : {}),
+});
+
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export function connectRuntime(options: ConnectRuntimeOptions): ConnectedRuntime {
@@ -119,7 +147,7 @@ export function connectRuntime(options: ConnectRuntimeOptions): ConnectedRuntime
   let accepted = false;
   let pending: StateReport | undefined;
   const send = (state: StateReport) => {
-    runtime.commands.reportState(state).catch(onError);
+    runtime.commands.reportState(toPlainState(state)).catch(onError);
   };
   const report = (state: StateReport) => {
     if (accepted) return send(state);
