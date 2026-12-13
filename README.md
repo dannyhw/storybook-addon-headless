@@ -1,5 +1,9 @@
 # storybook-addon-headless
 
+> Experimental proof of concept. Not published to npm: install from GitHub
+> (`github:dannyhw/storybook-addon-headless`). `dist/` is committed so git installs work
+> without a build step.
+
 Proof of concept: a headless Storybook. Runtimes (browser tabs, React Native apps, NitroUI apps)
 plug into a running `storybook dev` as open-service peers. Agents then list them and render
 stories on one of them through the `runtime` toolset (`storybook tools runtime …`).
