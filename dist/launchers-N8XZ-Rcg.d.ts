@@ -1,4 +1,4 @@
-import { b as LauncherInfo } from './definitions-BMbqPsQK.js';
+import { d as LauncherInfo } from './definitions-DEMbMX2N.js';
 
 /**
  * Launchers start runtimes from nothing: boot a simulator or emulator, build and install the app if

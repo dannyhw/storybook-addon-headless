@@ -2,12 +2,15 @@ import * as v from 'valibot';
 import { defineToolset } from 'storybook/open-service';
 
 import {
+  type BroadcastEntry,
   MAX_RENDER_TIMEOUT_MS,
   RUNTIMES_SERVICE_ID,
   type RenderResult,
   type RuntimeInfo,
+  type RuntimeState,
   type RuntimesServiceDef,
 } from './definitions.ts';
+import { HeadlessRoutingError } from './router.ts';
 
 const json = v.record(v.string(), v.unknown());
 const runtimeId = v.optional(
@@ -25,6 +28,52 @@ const describeRender = (runtime: string, r: RenderResult) =>
   [`\`${r.storyId}\` on \`${runtime}\`: **${r.status}** in ${r.durationMs} ms.`, r.error ? `Error: ${r.error}` : '']
     .filter(Boolean)
     .join('\n');
+
+const describeGlobals = (runtime: string, r: { globals: Record<string, unknown> }) =>
+  `Globals on \`${runtime}\`: \`${JSON.stringify(r.globals)}\``;
+
+const describeState = (runtime: string, r: RuntimeState) =>
+  `\`${runtime}\` shows \`${r.storyId ?? 'nothing'}\` (phase ${r.phase ?? 'none'}), args \`${JSON.stringify(r.args)}\`${r.error ? `, error: ${r.error}` : ''}.`;
+
+/** Fields that send a call to several runtimes instead of one. */
+const targets = {
+  all: v.optional(v.pipe(v.boolean(), v.description('Run on every online runtime (narrow it with `platform`).'))),
+  runtimeIds: v.optional(
+    v.pipe(
+      v.union([v.array(v.string()), v.string()]),
+      v.description('Run on these runtimes, from `runtime list`: a list, or ids separated by commas.')
+    )
+  ),
+  platform: v.optional(v.pipe(v.string(), v.description('Run on every online runtime on this platform, e.g. `ios` or `android`.'))),
+};
+
+/** The router's broadcast targets, or undefined for a single-runtime call. */
+const broadcastTargets = (input: { runtimeId?: string; all?: boolean; runtimeIds?: string | string[]; platform?: string }) => {
+  const ids = typeof input.runtimeIds === 'string' ? input.runtimeIds.split(',') : input.runtimeIds;
+  const runtimeIds = ids?.map((id) => String(id).trim()).filter(Boolean);
+  const many = Boolean(input.all) || Boolean(runtimeIds?.length) || input.platform !== undefined;
+  if (!many) return undefined;
+  if (input.runtimeId) {
+    throw new HeadlessRoutingError('Pass either runtimeId (one runtime) or all, runtimeIds or platform (several), not both.');
+  }
+  if (runtimeIds?.length && input.platform !== undefined) {
+    throw new HeadlessRoutingError('Pass either runtimeIds or platform, not both: platform already picks every online runtime on it.');
+  }
+  return runtimeIds?.length ? { runtimeIds } : { platform: input.platform };
+};
+
+const broadcastOutcome = <T>(
+  { results }: { results: BroadcastEntry[] },
+  describe: (runtime: string, result: T) => string
+) => {
+  const failed = results.filter((r) => !r.ok).length;
+  const lines = results.map((r) => (r.error ? `- \`${r.runtimeId}\`: failed. ${r.error}` : `- ${describe(r.runtimeId, r.result as T)}`));
+  return {
+    ok: failed === 0,
+    data: { results },
+    markdown: [`${results.length} runtime${results.length === 1 ? '' : 's'}${failed ? `, ${failed} failed` : ''}:`, ...lines].join('\n'),
+  };
+};
 
 export const createRuntimeToolset = () =>
   defineToolset({
@@ -98,42 +147,47 @@ export const createRuntimeToolset = () =>
       render: {
         title: 'Render a story on a runtime',
         description:
-          'Shows a story on one runtime, optionally with args and globals, and waits until it has rendered. Returns the status and timing.',
-        input: v.strictObject({ storyId: v.string(), runtimeId, args: v.optional(json), globals: v.optional(json), remount: v.optional(v.boolean()), timeoutMs }),
-        handler: async (input, ctx) => {
-          const { runtimeId: id, result } = await router(ctx).commands.render(input);
-          return { ok: result.status === 'rendered', data: { runtimeId: id, result }, markdown: describeRender(id, result) };
+          'Shows a story on one runtime, or on several at once with `all`, `runtimeIds` or `platform`, optionally with args and globals, and waits until it has rendered. Returns the status and timing per runtime.',
+        input: v.strictObject({ storyId: v.string(), runtimeId, ...targets, args: v.optional(json), globals: v.optional(json), remount: v.optional(v.boolean()), timeoutMs }),
+        handler: async ({ runtimeId: id, all, runtimeIds, platform, ...input }, ctx) => {
+          const broadcast = broadcastTargets({ runtimeId: id, all, runtimeIds, platform });
+          if (broadcast) return broadcastOutcome(await router(ctx).commands.broadcast({ action: 'render', ...broadcast, input }), describeRender);
+          const { runtimeId: routed, result } = await router(ctx).commands.render({ runtimeId: id, ...input });
+          return { ok: result.status === 'rendered', data: { runtimeId: routed, result }, markdown: describeRender(routed, result) };
         },
       },
       setArgs: {
         title: 'Set args on a runtime',
-        description: 'Updates args of the story a runtime shows (or storyId) and waits for the re-render.',
-        input: v.strictObject({ args: json, storyId: v.optional(v.string()), runtimeId, timeoutMs }),
-        handler: async (input, ctx) => {
-          const { runtimeId: id, result } = await router(ctx).commands.setArgs(input);
-          return { ok: result.status === 'rendered', data: { runtimeId: id, result }, markdown: describeRender(id, result) };
+        description:
+          'Updates args of the story a runtime shows (or storyId) and waits for the re-render. Use `all`, `runtimeIds` or `platform` to update several runtimes at once.',
+        input: v.strictObject({ args: json, storyId: v.optional(v.string()), runtimeId, ...targets, timeoutMs }),
+        handler: async ({ runtimeId: id, all, runtimeIds, platform, ...input }, ctx) => {
+          const broadcast = broadcastTargets({ runtimeId: id, all, runtimeIds, platform });
+          if (broadcast) return broadcastOutcome(await router(ctx).commands.broadcast({ action: 'setArgs', ...broadcast, input }), describeRender);
+          const { runtimeId: routed, result } = await router(ctx).commands.setArgs({ runtimeId: id, ...input });
+          return { ok: result.status === 'rendered', data: { runtimeId: routed, result }, markdown: describeRender(routed, result) };
         },
       },
       setGlobals: {
         title: 'Set globals on a runtime',
-        description: 'Updates globals (theme, locale, ...) on one runtime.',
-        input: v.strictObject({ globals: json, runtimeId }),
-        handler: async (input, ctx) => {
-          const { runtimeId: id, result } = await router(ctx).commands.setGlobals(input);
-          return { ok: true, data: { runtimeId: id, ...result }, markdown: `Globals on \`${id}\`: \`${JSON.stringify(result.globals)}\`` };
+        description: 'Updates globals (theme, locale, ...) on one runtime, or on several at once with `all`, `runtimeIds` or `platform`.',
+        input: v.strictObject({ globals: json, runtimeId, ...targets }),
+        handler: async ({ runtimeId: id, all, runtimeIds, platform, ...input }, ctx) => {
+          const broadcast = broadcastTargets({ runtimeId: id, all, runtimeIds, platform });
+          if (broadcast) return broadcastOutcome(await router(ctx).commands.broadcast({ action: 'setGlobals', ...broadcast, input }), describeGlobals);
+          const { runtimeId: routed, result } = await router(ctx).commands.setGlobals({ runtimeId: id, ...input });
+          return { ok: true, data: { runtimeId: routed, ...result }, markdown: describeGlobals(routed, result) };
         },
       },
       state: {
         title: 'Get runtime state',
-        description: 'What one runtime currently shows: story, args, globals and render phase.',
-        input: v.strictObject({ runtimeId }),
-        handler: async (input, ctx) => {
-          const { runtimeId: id, result } = await router(ctx).commands.state(input);
-          return {
-            ok: true,
-            data: { runtimeId: id, ...result },
-            markdown: `\`${id}\` shows \`${result.storyId ?? 'nothing'}\` (phase ${result.phase ?? 'none'}), args \`${JSON.stringify(result.args)}\`${result.error ? `, error: ${result.error}` : ''}.`,
-          };
+        description: 'What one runtime currently shows: story, args, globals and render phase. Use `all`, `runtimeIds` or `platform` to read several.',
+        input: v.strictObject({ runtimeId, ...targets }),
+        handler: async ({ runtimeId: id, all, runtimeIds, platform }, ctx) => {
+          const broadcast = broadcastTargets({ runtimeId: id, all, runtimeIds, platform });
+          if (broadcast) return broadcastOutcome(await router(ctx).commands.broadcast({ action: 'state', ...broadcast }), describeState);
+          const { runtimeId: routed, result } = await router(ctx).commands.state({ runtimeId: id });
+          return { ok: true, data: { runtimeId: routed, ...result }, markdown: describeState(routed, result) };
         },
       },
     },

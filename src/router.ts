@@ -1,6 +1,8 @@
 import type { ServiceInstanceOf } from 'storybook/open-service';
 
 import {
+  type BroadcastEntry,
+  type BroadcastInput,
   DEFAULT_LAUNCH_TIMEOUT_MS,
   OFFLINE_AFTER_MS,
   type RuntimeInfo,
@@ -106,6 +108,45 @@ export function registerRouter(
     }
   };
 
+  /** Targets of a broadcast. Listed ids come back as given, so unknown or offline ones get an error entry. */
+  const pickMany = (runtimeIds: string[] | undefined, platform: string | undefined): Array<RuntimeInfo | string> => {
+    if (runtimeIds && runtimeIds.length > 0) {
+      return [...new Set(runtimeIds)].map((id) => list().find((r) => r.runtimeId === id) ?? id);
+    }
+    const online = list().filter((r) => r.online && (!platform || r.platform === platform));
+    if (online.length === 0) {
+      throw new HeadlessRoutingError(
+        platform
+          ? `No ${platform} runtime is online. Online now: ${list().filter((r) => r.online).map((r) => `${r.runtimeId} (${r.platform})`).join(', ') || 'none'}. Launch one or open the app, then try again.`
+          : 'No runtime is connected to this Storybook. Start the app with Storybook enabled, then try again.'
+      );
+    }
+    return online;
+  };
+
+  const runOn = async (target: RuntimeInfo | string, input: BroadcastInput): Promise<BroadcastEntry> => {
+    const runtimeId = typeof target === 'string' ? target : target.runtimeId;
+    try {
+      // pick() gives the same unknown/offline errors as a single-runtime call.
+      const runtime = typeof target === 'string' ? pick(target) : target.online ? target : pick(runtimeId);
+      const m = mirror(runtime.runtimeId);
+      switch (input.action) {
+        case 'render':
+        case 'setArgs': {
+          checkStory(runtime, input.input.storyId);
+          const result = await (input.action === 'render' ? m.commands.render(input.input) : m.commands.setArgs(input.input));
+          return { runtimeId, ok: result.status === 'rendered', result };
+        }
+        case 'setGlobals':
+          return { runtimeId, ok: true, result: await m.commands.setGlobals(input.input) };
+        case 'state':
+          return { runtimeId, ok: true, result: m.queries.state.get() };
+      }
+    } catch (error) {
+      return { runtimeId, ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  };
+
   router = registerService(runtimesServiceDef, {
     commands: {
       announce: {
@@ -169,6 +210,13 @@ export function registerRouter(
         handler: async ({ runtimeId }: any) => {
           const runtime = pick(runtimeId);
           return { runtimeId: runtime.runtimeId, result: mirror(runtime.runtimeId).queries.state.get() };
+        },
+      },
+      broadcast: {
+        handler: async (input: BroadcastInput) => {
+          const targets = pickMany(input.runtimeIds, input.platform);
+          // In parallel: each runtime renders on its own device, so the slowest one sets the pace.
+          return { results: await Promise.all(targets.map((target) => runOn(target, input))) };
         },
       },
       wait: {

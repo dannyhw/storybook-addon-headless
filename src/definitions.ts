@@ -196,6 +196,34 @@ export const routerSetGlobalsInputSchema = targeted(setGlobalsInputSchema.entrie
 const routedResult = <T extends v.GenericSchema>(result: T) =>
   v.object({ runtimeId: v.string(), result });
 
+/**
+ * Which runtimes a broadcast reaches: the listed ids, or every online runtime (optionally only on
+ * one platform). Listed ids that are unknown or offline get an error entry of their own.
+ */
+const broadcastTargets = {
+  runtimeIds: v.optional(v.array(runtimeIdSchema)),
+  platform: v.optional(v.string()),
+};
+
+export const broadcastInputSchema = v.variant('action', [
+  v.object({ action: v.literal('render'), ...broadcastTargets, input: renderInputSchema }),
+  v.object({ action: v.literal('setArgs'), ...broadcastTargets, input: setArgsInputSchema }),
+  v.object({ action: v.literal('setGlobals'), ...broadcastTargets, input: setGlobalsInputSchema }),
+  v.object({ action: v.literal('state'), ...broadcastTargets }),
+]);
+export type BroadcastInput = v.InferOutput<typeof broadcastInputSchema>;
+export type BroadcastAction = BroadcastInput['action'];
+
+export const broadcastEntrySchema = v.object({
+  runtimeId: v.string(),
+  /** False when the call threw, or a render or setArgs did not end `rendered`. */
+  ok: v.boolean(),
+  /** What the single-runtime command returns: a RenderResult, `{ globals }`, or the runtime state. */
+  result: v.optional(v.unknown()),
+  error: v.optional(v.string()),
+});
+export type BroadcastEntry = v.InferOutput<typeof broadcastEntrySchema>;
+
 /** The router. Its handlers are supplied on the dev server only (see preset.ts). */
 export const runtimesServiceDef = defineService({
   id: RUNTIMES_SERVICE_ID,
@@ -249,6 +277,12 @@ export const runtimesServiceDef = defineService({
       description: 'What one runtime currently shows.',
       input: v.object({ runtimeId: v.optional(runtimeIdSchema) }),
       output: routedResult(runtimeStateSchema),
+    },
+    broadcast: {
+      description:
+        'Runs render, setArgs, setGlobals or state on several runtimes at once (the listed ids, or every online runtime, optionally on one platform) and returns one entry per runtime.',
+      input: broadcastInputSchema,
+      output: v.object({ results: v.array(broadcastEntrySchema) }),
     },
     wait: {
       description: 'Waits until a runtime (by id, or the first on a platform, or any) is online.',

@@ -2,7 +2,7 @@ import {
   HEARTBEAT_INTERVAL_MS,
   makeRuntimeServiceDef,
   runtimesServiceDef
-} from "./chunk-WJGMM3JL.js";
+} from "./chunk-S2GDK5ZO.js";
 
 // src/client.ts
 function toPlainData(value, depth = 0, seen = /* @__PURE__ */ new WeakSet()) {

@@ -1,5 +1,5 @@
 import { RuntimeHandlers, StateReport } from './client.js';
-import './definitions-BMbqPsQK.js';
+import './definitions-DEMbMX2N.js';
 import 'storybook/open-service';
 import 'valibot';
 

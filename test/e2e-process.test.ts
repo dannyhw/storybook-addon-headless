@@ -96,6 +96,8 @@ describe('headless storybook across processes, over MCP', () => {
     const { tools } = await mcp.rpc('tools/list');
     const names = tools.map((t: { name: string }) => t.name);
     expect(names).toEqual(expect.arrayContaining(['runtime-list', 'runtime-launch', 'runtime-launchers', 'runtime-wait', 'runtime-render', 'runtime-set-args', 'runtime-state']));
+    const render = tools.find((t: { name: string }) => t.name === 'runtime-render');
+    expect(Object.keys(render.inputSchema.properties)).toEqual(expect.arrayContaining(['runtimeId', 'all', 'platform', 'runtimeIds']));
   });
 
   it('refuses browser requests from other origins', async () => {
@@ -121,6 +123,15 @@ describe('headless storybook across processes, over MCP', () => {
     expect(rendered.structuredContent.result.status).toBe('rendered');
     const state = await mcp.call('runtime-state', { runtimeId: 'launched-1' });
     expect(state.structuredContent).toMatchObject({ storyId: 'button--primary', args: { label: 'From MCP' } });
+
+    const broadcast = await mcp.call('runtime-render', { all: true, storyId: 'button--disabled' });
+    expect(broadcast.isError).toBeFalsy();
+    expect(broadcast.structuredContent.results).toEqual([
+      expect.objectContaining({ runtimeId: 'launched-1', ok: true, result: expect.objectContaining({ status: 'rendered' }) }),
+    ]);
+    const missing = await mcp.call('runtime-state', { runtimeIds: ['launched-1', 'nobody'] });
+    expect(missing.isError).toBe(true);
+    expect(missing.structuredContent.results.map((r: { ok: boolean }) => r.ok)).toEqual([true, false]);
   });
 
   it('explains when no launcher fits', async () => {

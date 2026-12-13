@@ -121,3 +121,64 @@ describe('headless storybook, end to end', () => {
     expect(await canvasOf('ios-1')).toBe('<button>Via tool</button>');
   });
 });
+
+describe('broadcast to several runtimes', () => {
+  const toolset = () => getToolset('runtime' as any) as any;
+  const ctx = { transport: 'sdk', getService };
+
+  it('renders on every online runtime at once, with a result per runtime', async () => {
+    const { results } = await router().commands.broadcast({ action: 'render', input: { storyId: 'button--primary', args: { label: 'Both' } } });
+    expect(results.map((r: any) => [r.runtimeId, r.ok, r.result.status]).sort()).toEqual([
+      ['android-1', true, 'rendered'],
+      ['ios-1', true, 'rendered'],
+    ]);
+    expect(await canvasOf('android-1')).toBe('<button>Both</button>');
+    expect(await canvasOf('ios-1')).toBe('<button>Both</button>');
+  });
+
+  it('narrows to one platform', async () => {
+    const { results } = await router().commands.broadcast({ action: 'setArgs', platform: 'ios', input: { args: { label: 'iOS only' } } });
+    expect(results.map((r: any) => r.runtimeId)).toEqual(['ios-1']);
+    expect(await canvasOf('ios-1')).toBe('<button>iOS only</button>');
+    expect(await canvasOf('android-1')).toBe('<button>Both</button>');
+    await expect(router().commands.broadcast({ action: 'state', platform: 'web' })).rejects.toThrow(/No web runtime is online/);
+  });
+
+  it('reports failures per runtime instead of failing the whole call', async () => {
+    const { results } = await router().commands.broadcast({
+      action: 'render',
+      runtimeIds: ['android-1', 'watch-1', 'android-1'],
+      input: { storyId: 'button--broken' },
+    });
+    expect(results).toHaveLength(2);
+    const byId = Object.fromEntries(results.map((r: any) => [r.runtimeId, r]));
+    expect(byId['android-1']).toMatchObject({ ok: false, result: { status: 'errored' } });
+    expect(byId['watch-1'].ok).toBe(false);
+    expect(byId['watch-1'].error).toMatch(/No runtime "watch-1"/);
+  });
+
+  it('works through the toolset: all, comma-separated runtimeIds, globals and state', async () => {
+    const rendered = await toolset().methods.render.handler({ all: true, storyId: 'button--primary', remount: true }, ctx);
+    expect(rendered.ok).toBe(true);
+    expect(rendered.data.results).toHaveLength(2);
+    expect(rendered.markdown).toMatch(/^2 runtimes:/);
+
+    const globals = await toolset().methods.setGlobals.handler({ runtimeIds: 'android-1, ios-1', globals: { theme: 'dark' } }, ctx);
+    expect(globals.ok).toBe(true);
+    expect(globals.data.results.every((r: any) => r.result.globals.theme === 'dark')).toBe(true);
+
+    await new Promise((r) => setTimeout(r, 200));
+    const state = await toolset().methods.state.handler({ platform: 'android' }, ctx);
+    expect(state.data.results).toEqual([expect.objectContaining({ runtimeId: 'android-1', ok: true })]);
+    expect(state.data.results[0].result.storyId).toBe('button--primary');
+
+    const broken = await toolset().methods.render.handler({ all: true, storyId: 'button--broken' }, ctx);
+    expect(broken.ok).toBe(false);
+    expect(broken.markdown).toMatch(/^2 runtimes, 2 failed:/);
+  });
+
+  it('rejects mixing one-runtime and several-runtime targets', async () => {
+    await expect(toolset().methods.state.handler({ runtimeId: 'ios-1', all: true }, ctx)).rejects.toThrow(/either runtimeId/);
+    await expect(toolset().methods.state.handler({ runtimeIds: ['ios-1'], platform: 'ios' }, ctx)).rejects.toThrow(/either runtimeIds or platform/);
+  });
+});
